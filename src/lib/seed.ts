@@ -1,5 +1,6 @@
 import { DEFAULT_FOLDER_ID, type AppData, type Block, type Note } from '../types';
 import { uid } from './id';
+import { countryNoteBlocks } from './magic';
 
 const DAY = 86_400_000;
 
@@ -34,7 +35,7 @@ export function seedData(): AppData {
       note(0, [t('購物清單'), c('牛奶', true), c('雞蛋'), c('吐司'), c('咖啡豆')]),
       note(1, [t('日常紀錄'), t('今天天氣很好，去河濱公園散步。'), t('晚上看了一部電影。')]),
       note(3, [t('旅行計畫'), t('十月連假去花蓮'), c('訂火車票'), c('訂民宿'), c('查太魯閣步道')]),
-      note(5, [t('國家')]),
+      note(5, countryNoteBlocks()),
       note(12, [t('書本紀錄'), t('原子習慣：每天進步 1%，一年後你會強大 37 倍')]),
       note(40, [t('食譜：番茄炒蛋'), t('番茄 2 顆、雞蛋 3 顆、蔥 1 根'), t('先炒蛋再炒番茄，最後加糖和鹽調味。')]),
       note(200, [t('電影清單'), c('星際效應', true), c('全面啟動', true), c('天能')]),

@@ -39,6 +39,8 @@ export interface DrawingBlock {
   src: string;
   width: number;
   height: number;
+  /** Rendered from the top of the canvas (not cropped), keeping its on-screen position. */
+  fullCanvas?: boolean;
 }
 
 export type Block = TextBlock | CheckBlock | ImageBlock | DrawingBlock;

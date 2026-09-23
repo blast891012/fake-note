@@ -1,0 +1,116 @@
+import type { Stroke } from '../types';
+
+type Pt = [number, number];
+
+/**
+ * Hand-traced digit shapes. Units are points with a cap height of ~165;
+ * each digit is one or more strokes and has its own width, like real handwriting.
+ */
+const DIGITS: Record<string, { w: number; strokes: Pt[][] }> = {
+  '1': { w: 45, strokes: [[[4, 32], [22, 16], [38, 0], [38, 60], [37, 120], [36, 165]]] },
+  '2': {
+    w: 112,
+    strokes: [[
+      [0, 34], [14, 26], [40, 21], [70, 21], [88, 21], [96, 30], [96, 48], [86, 72],
+      [68, 106], [50, 142], [38, 164], [70, 164], [100, 163], [118, 162], [120, 165],
+    ]],
+  },
+  '3': {
+    w: 74,
+    strokes: [[
+      [0, 12], [30, 3], [60, 0], [70, 1], [71, 12], [66, 26], [50, 52], [32, 79],
+      [22, 85], [14, 88], [24, 83], [44, 80], [62, 80], [71, 88], [72, 104],
+      [66, 126], [52, 148], [34, 160], [7, 168],
+    ]],
+  },
+  '4': {
+    w: 92,
+    strokes: [
+      [[58, 0], [38, 40], [16, 82], [4, 108], [40, 108], [72, 106], [92, 104]],
+      [[66, 52], [65, 100], [64, 140], [63, 168]],
+    ],
+  },
+  '5': {
+    w: 84,
+    strokes: [[
+      [80, 3], [50, 4], [20, 6], [16, 40], [12, 72], [36, 62], [60, 66], [76, 84],
+      [78, 112], [68, 140], [46, 160], [20, 166], [2, 160],
+    ]],
+  },
+  '6': {
+    w: 80,
+    strokes: [[
+      [70, 0], [48, 26], [26, 62], [12, 100], [10, 136], [24, 160], [48, 166],
+      [68, 150], [74, 124], [62, 104], [40, 100], [20, 112], [12, 124],
+    ]],
+  },
+  '7': {
+    w: 88,
+    strokes: [[[0, 10], [30, 4], [66, 2], [86, 2], [84, 14], [66, 50], [50, 90], [38, 128], [30, 166]]],
+  },
+  '8': {
+    w: 78,
+    strokes: [[
+      [66, 16], [48, 2], [24, 4], [12, 22], [18, 46], [40, 66], [64, 88], [74, 114],
+      [68, 146], [44, 164], [18, 156], [8, 130], [18, 104], [42, 82], [62, 56], [70, 32], [66, 16],
+    ]],
+  },
+  '9': {
+    w: 78,
+    strokes: [[
+      [72, 28], [58, 6], [32, 2], [12, 18], [8, 44], [22, 64], [46, 66], [66, 50],
+      [74, 30], [72, 70], [66, 116], [60, 166],
+    ]],
+  },
+};
+
+const rand = (a: number) => (Math.random() * 2 - 1) * a;
+
+/** Catmull-Rom interpolation so strokes come out as smooth, dense point lists. */
+function smooth(points: Pt[], steps = 8): Pt[] {
+  const out: Pt[] = [];
+  const p = (i: number) => points[Math.max(0, Math.min(points.length - 1, i))];
+  for (let i = 0; i < points.length - 1; i++) {
+    const [p0, p1, p2, p3] = [p(i - 1), p(i), p(i + 1), p(i + 2)];
+    for (let s = 0; s < steps; s++) {
+      const t = s / steps;
+      const t2 = t * t;
+      const t3 = t2 * t;
+      const f = (a: number, b: number, c: number, d: number) =>
+        0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3);
+      out.push([f(p0[0], p1[0], p2[0], p3[0]), f(p0[1], p1[1], p2[1], p3[1])]);
+    }
+  }
+  out.push(points[points.length - 1]);
+  return out;
+}
+
+/**
+ * Builds pen strokes that write `text` (digits only) centred horizontally at
+ * `centerX`, with the digits' vertical centre at `centerY`. Every call varies
+ * slightly so it never looks machine-made.
+ */
+export function handwrittenNumber(text: string, centerX: number, centerY: number, scale = 1): Stroke[] {
+  const gap = 42;
+  const glyphs = [...text].map((c) => DIGITS[c]).filter(Boolean);
+  const total = glyphs.reduce((sum, g) => sum + g.w, 0) + gap * Math.max(0, glyphs.length - 1);
+  let x = centerX - (total * scale) / 2;
+  const top = centerY - (168 * scale) / 2;
+  const strokes: Stroke[] = [];
+  for (const g of glyphs) {
+    const s = scale * (1 + rand(0.05));
+    const dy = rand(10) * scale;
+    const slant = rand(0.05);
+    const ox = x;
+    for (const raw of g.strokes) {
+      const pts = smooth(raw.map(([px, py]) => [px + rand(2.2), py + rand(2.2)] as Pt));
+      const flat: number[] = [];
+      for (const [px, py] of pts) {
+        flat.push(ox + (px + (168 - py) * slant) * s, top + dy + py * s, 0.5);
+      }
+      strokes.push({ tool: 'pen', color: '#000000', width: 2.2, points: flat });
+    }
+    x += (g.w + gap) * scale;
+  }
+  return strokes;
+}

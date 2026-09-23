@@ -3,6 +3,8 @@ import { get, set } from 'idb-keyval';
 import { DEFAULT_FOLDER_ID, type AppData, type Block, type Folder, type Note, type Settings } from './types';
 import { seedData } from './lib/seed';
 import { uid } from './lib/id';
+import { COUNTRY_NOTE_TITLE } from './lib/countries';
+import { countryNoteBlocks } from './lib/magic';
 
 const STORAGE_KEY = 'fake-note:data';
 const DELETED_RETENTION = 30 * 86_400_000;
@@ -10,7 +12,7 @@ const DELETED_RETENTION = 30 * 86_400_000;
 type Action =
   | { type: 'load'; data: AppData }
   | { type: 'createNote'; note: Note }
-  | { type: 'setBlocks'; id: string; blocks: Block[] }
+  | { type: 'setBlocks'; id: string; blocks: Block[]; touch: boolean }
   | { type: 'patchNote'; id: string; patch: Partial<Pick<Note, 'pinned' | 'locked' | 'folderId'>> }
   | { type: 'trash'; ids: string[] }
   | { type: 'recover'; ids: string[] }
@@ -41,7 +43,11 @@ function reducer(state: State, action: Action): State {
       next = { ...data, notes: [action.note, ...data.notes] };
       break;
     case 'setBlocks':
-      next = mapNotes(data, [action.id], (n) => ({ ...n, blocks: action.blocks, updatedAt: now }));
+      next = mapNotes(data, [action.id], (n) => ({
+        ...n,
+        blocks: action.blocks,
+        updatedAt: action.touch ? now : n.updatedAt,
+      }));
       break;
     case 'patchNote':
       next = mapNotes(data, [action.id], (n) => ({ ...n, ...action.patch }));
@@ -88,16 +94,30 @@ function reducer(state: State, action: Action): State {
 
 function normalize(raw: AppData | undefined): AppData {
   if (!raw || raw.version !== 1) return seedData();
-  const now = Date.now();
   const folders = raw.folders.some((f) => f.id === DEFAULT_FOLDER_ID)
     ? raw.folders
     : [{ id: DEFAULT_FOLDER_ID, name: 'Notes', createdAt: 0 }, ...raw.folders];
   return {
     ...raw,
+    notes: fillCountryNote(raw.notes),
     folders,
     settings: { ...seedData().settings, ...raw.settings },
-    notes: raw.notes.filter((n) => n.deletedAt === null || now - n.deletedAt < DELETED_RETENTION),
   };
+}
+
+/** Older saves have an empty 「國家」 note; give it the country list. */
+function fillCountryNote(notes: Note[]): Note[] {
+  const now = Date.now();
+  return notes
+    .filter((n) => n.deletedAt === null || now - n.deletedAt < DELETED_RETENTION)
+    .map((n) => {
+      const lines = n.blocks.filter((b) => b.type === 'text' || b.type === 'check');
+      const first = lines[0];
+      if (first && 'text' in first && first.text.trim() === COUNTRY_NOTE_TITLE && lines.length === 1) {
+        return { ...n, blocks: countryNoteBlocks() };
+      }
+      return n;
+    });
 }
 
 export class Actions {
@@ -118,8 +138,9 @@ export class Actions {
     this.dispatch({ type: 'createNote', note });
     return note.id;
   }
-  setBlocks(id: string, blocks: Block[]) {
-    this.dispatch({ type: 'setBlocks', id, blocks });
+  /** `touch: false` changes the content without bumping the edited date. */
+  setBlocks(id: string, blocks: Block[], touch = true) {
+    this.dispatch({ type: 'setBlocks', id, blocks, touch });
   }
   setPinned(id: string, pinned: boolean) {
     this.dispatch({ type: 'patchNote', id, patch: { pinned } });
