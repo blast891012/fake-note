@@ -8,13 +8,20 @@ import ToolGraphic from './ToolGraphic';
 
 interface Props {
   initial?: DrawingBlock;
+  /** Screen y of the drawing's canvas origin, so strokes open exactly where they appear in the note. */
+  offsetY?: number;
   onDone: (strokes: Stroke[], canvasWidth: number) => void;
   onDelete?: () => void;
 }
 
+function shiftStrokes(strokes: Stroke[], dy: number): Stroke[] {
+  if (!dy) return strokes;
+  return strokes.map((s) => ({ ...s, points: s.points.map((v, i) => (i % 3 === 1 ? v + dy : v)) }));
+}
+
 type ToolState = Record<ToolId, { color: string; width: number }>;
 
-export default function DrawingEditor({ initial, onDone, onDelete }: Props) {
+export default function DrawingEditor({ initial, offsetY = 0, onDone, onDelete }: Props) {
   const overlay = useOverlay();
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -59,7 +66,7 @@ export default function DrawingEditor({ initial, onDone, onDelete }: Props) {
     };
     resize();
     if (initial) {
-      const scaled = scaleStrokes(initial.strokes, el.clientWidth / (initial.canvasWidth || el.clientWidth));
+      const scaled = shiftStrokes(scaleStrokes(initial.strokes, el.clientWidth / (initial.canvasWidth || el.clientWidth)), offsetY);
       strokesRef.current = scaled;
       setStrokes(scaled);
       redraw();
@@ -125,7 +132,7 @@ export default function DrawingEditor({ initial, onDone, onDelete }: Props) {
 
   const finish = () => {
     setClosing(true);
-    window.setTimeout(() => onDone(strokesRef.current, size.current.w), 220);
+    window.setTimeout(() => onDone(shiftStrokes(strokesRef.current, -offsetY), size.current.w), 220);
   };
 
   const openMore = (e: React.MouseEvent<HTMLButtonElement>) => {

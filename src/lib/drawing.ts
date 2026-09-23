@@ -95,6 +95,19 @@ export function scaleStrokes(strokes: Stroke[], factor: number): Stroke[] {
   }));
 }
 
+const PAD = 16;
+
+/** Canvas y that the exported image starts at (the image top in stroke coordinates). */
+export function drawingOriginY(strokes: Stroke[], cropTop = true): number {
+  if (!cropTop) return 0;
+  let minY = Infinity;
+  for (const s of strokes) {
+    if (s.tool === 'eraser') continue;
+    for (let i = 1; i < s.points.length; i += 3) minY = Math.min(minY, s.points[i] - s.width);
+  }
+  return Number.isFinite(minY) ? Math.max(0, minY - PAD) : 0;
+}
+
 /** Renders strokes to a PNG cropped vertically to the ink. Returns null when nothing visible remains. */
 export function exportDrawing(
   strokes: Stroke[],
@@ -103,17 +116,12 @@ export function exportDrawing(
 ): { src: string; width: number; height: number } | null {
   const ink = strokes.filter((s) => s.tool !== 'eraser');
   if (!ink.length) return null;
-  let minY = Infinity;
   let maxY = -Infinity;
   for (const s of ink) {
-    for (let i = 1; i < s.points.length; i += 3) {
-      minY = Math.min(minY, s.points[i] - s.width);
-      maxY = Math.max(maxY, s.points[i] + s.width);
-    }
+    for (let i = 1; i < s.points.length; i += 3) maxY = Math.max(maxY, s.points[i] + s.width);
   }
-  const pad = 16;
-  const top = cropTop ? Math.max(0, minY - pad) : 0;
-  const height = Math.max(40, Math.ceil(maxY + pad - top));
+  const top = drawingOriginY(strokes, cropTop);
+  const height = Math.max(40, Math.ceil(maxY + PAD - top));
   const scale = 2;
   const canvas = document.createElement('canvas');
   canvas.width = Math.ceil(canvasWidth * scale);
