@@ -1,0 +1,569 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useStore } from '../store';
+import { useNav } from '../nav';
+import { useOverlay } from './Overlay';
+import { BackButton, GlassButton, TopBar } from './Chrome';
+import DrawingEditor from './DrawingEditor';
+import { Check, Checklist, Compose, Ellipsis, Folder, Lock, LockOpen, Markup, Paperclip, Pin, PinSlash, ShareIcon, Trash } from './Icons';
+import type { Block, DrawingBlock, LineBlock, Note, Stroke } from '../types';
+import { uid } from '../lib/id';
+import { longDate } from '../lib/date';
+import { isNoteEmpty, noteText, noteTitle } from '../lib/note';
+import { exportDrawing, loadImageFile } from '../lib/drawing';
+import { hashPassword } from '../lib/crypto';
+import { useKeyboardInset } from '../lib/useKeyboardInset';
+
+const isLine = (b: Block): b is LineBlock => b.type === 'text' || b.type === 'check';
+const textBlock = (text = ''): Block => ({ id: uid(), type: 'text', text });
+
+export default function EditorScreen({ noteId, autoFocus }: { noteId: string; autoFocus?: boolean }) {
+  const { data } = useStore();
+  const nav = useNav();
+  const note = data.notes.find((n) => n.id === noteId);
+
+  if (!note) {
+    return (
+      <div className="page editor-page">
+        <TopBar left={<BackButton onClick={nav.pop} />} />
+      </div>
+    );
+  }
+  if (note.locked && !nav.unlocked) return <LockedView note={note} />;
+  return <NoteEditor note={note} autoFocus={autoFocus} />;
+}
+
+function useUnlock() {
+  const { data } = useStore();
+  const nav = useNav();
+  const overlay = useOverlay();
+  return async (): Promise<boolean> => {
+    const { passwordHash, passwordHint } = data.settings;
+    if (!passwordHash) {
+      nav.setUnlocked(true);
+      return true;
+    }
+    for (;;) {
+      const r = await overlay.dialog({
+        title: 'Enter Password',
+        message: `Enter the password for “Notes”.${passwordHint ? `\nHint: ${passwordHint}` : ''}`,
+        fields: [{ placeholder: 'Password', type: 'password' }],
+        buttons: [{ label: 'Cancel', style: 'cancel' }, { label: 'OK', requiresInput: true }],
+      });
+      if (r.index !== 1) return false;
+      if ((await hashPassword(r.values[0])) === passwordHash) {
+        nav.setUnlocked(true);
+        return true;
+      }
+      await overlay.dialog({ title: 'Incorrect Password', buttons: [{ label: 'OK' }] });
+    }
+  };
+}
+
+function LockedView({ note }: { note: Note }) {
+  const nav = useNav();
+  const unlock = useUnlock();
+  return (
+    <div className="page editor-page">
+      <TopBar left={<BackButton onClick={nav.pop} />} />
+      <div className="locked-view">
+        <Lock size={54} />
+        <div className="locked-title">This note is locked.</div>
+        <div className="locked-sub">{noteTitle(note)}</div>
+        <button className="locked-button" onClick={() => void unlock()}>View Note</button>
+      </div>
+    </div>
+  );
+}
+
+interface Focus {
+  id: string;
+  pos: number;
+}
+
+function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
+  const { data, actions } = useStore();
+  const nav = useNav();
+  const overlay = useOverlay();
+  const keyboard = useKeyboardInset();
+  const blocks = note.blocks;
+  const refs = useRef(new Map<string, HTMLTextAreaElement>());
+  const pendingFocus = useRef<Focus | null>(autoFocus ? { id: blocks.find(isLine)?.id ?? '', pos: 0 } : null);
+  const lastFocus = useRef<Focus | null>(null);
+  const [focusedId, setFocusedId] = useState<string | null>(null);
+  const [drawing, setDrawing] = useState<{ block?: DrawingBlock } | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [, setWidthTick] = useState(0);
+
+  const commit = (next: Block[], focus?: Focus) => {
+    if (focus) pendingFocus.current = focus;
+    actions.setBlocks(note.id, next);
+  };
+
+  useLayoutEffect(() => {
+    const f = pendingFocus.current;
+    if (!f) return;
+    const el = refs.current.get(f.id);
+    if (!el) return;
+    pendingFocus.current = null;
+    el.focus({ preventScroll: false });
+    const pos = Math.min(f.pos, el.value.length);
+    el.setSelectionRange(pos, pos);
+  });
+
+  useEffect(() => {
+    const onResize = () => setWidthTick((t) => t + 1);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  // ----- line editing -----
+
+  const setText = (i: number, value: string) => {
+    const b = blocks[i];
+    if (!isLine(b)) return;
+    if (!value.includes('\n')) {
+      commit(blocks.map((x, j) => (j === i ? { ...b, text: value } : x)));
+      return;
+    }
+    // Pasted or keyboard-inserted newlines become separate lines.
+    const lines = value.split('\n');
+    const created: Block[] = lines.slice(1).map((text) =>
+      b.type === 'check' ? { id: uid(), type: 'check', text, checked: false } : { id: uid(), type: 'text', text },
+    );
+    const next = [...blocks.slice(0, i), { ...b, text: lines[0] }, ...created, ...blocks.slice(i + 1)];
+    const last = created[created.length - 1];
+    commit(next, { id: last.id, pos: lines[lines.length - 1].length });
+  };
+
+  const onKeyDown = (i: number, e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+    const b = blocks[i];
+    if (!isLine(b)) return;
+    const el = e.currentTarget;
+    const { selectionStart: start, selectionEnd: end } = el;
+
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      if (b.type === 'check' && !b.text) {
+        commit(blocks.map((x, j) => (j === i ? { id: b.id, type: 'text', text: '' } : x)), { id: b.id, pos: 0 });
+        return;
+      }
+      const before = b.text.slice(0, start);
+      const after = b.text.slice(end);
+      const nb: Block =
+        b.type === 'check' ? { id: uid(), type: 'check', text: after, checked: false } : { id: uid(), type: 'text', text: after };
+      commit([...blocks.slice(0, i), { ...b, text: before }, nb, ...blocks.slice(i + 1)], { id: nb.id, pos: 0 });
+      return;
+    }
+
+    if (e.key === 'Backspace' && start === 0 && end === 0) {
+      if (b.type === 'check') {
+        e.preventDefault();
+        commit(blocks.map((x, j) => (j === i ? { id: b.id, type: 'text', text: b.text } : x)), { id: b.id, pos: 0 });
+        return;
+      }
+      if (i === 0) return;
+      e.preventDefault();
+      const prev = blocks[i - 1];
+      if (!isLine(prev)) {
+        commit(blocks.filter((_, j) => j !== i - 1), { id: b.id, pos: 0 });
+        return;
+      }
+      commit(
+        [...blocks.slice(0, i - 1), { ...prev, text: prev.text + b.text }, ...blocks.slice(i + 1)],
+        { id: prev.id, pos: prev.text.length },
+      );
+      return;
+    }
+
+    if (e.key === 'ArrowUp' && start === 0) {
+      const prev = [...blocks.slice(0, i)].reverse().find(isLine);
+      if (prev) {
+        e.preventDefault();
+        pendingFocus.current = { id: prev.id, pos: prev.text.length };
+        setWidthTick((t) => t + 1);
+      }
+    }
+    if (e.key === 'ArrowDown' && end === b.text.length) {
+      const next = blocks.slice(i + 1).find(isLine);
+      if (next) {
+        e.preventDefault();
+        pendingFocus.current = { id: next.id, pos: 0 };
+        setWidthTick((t) => t + 1);
+      }
+    }
+  };
+
+  const toggleChecked = (i: number) => {
+    const b = blocks[i];
+    if (b.type !== 'check') return;
+    commit(blocks.map((x, j) => (j === i ? { ...b, checked: !b.checked } : x)));
+  };
+
+  const focusIndex = () => {
+    const f = lastFocus.current;
+    const i = f ? blocks.findIndex((b) => b.id === f.id) : -1;
+    return i;
+  };
+
+  const toggleChecklist = () => {
+    const i = focusIndex();
+    const b = blocks[i];
+    if (i < 0 || !isLine(b)) {
+      const nb: Block = { id: uid(), type: 'check', text: '', checked: false };
+      const last = blocks[blocks.length - 1];
+      if (last && isLine(last) && !last.text) {
+        commit([...blocks.slice(0, -1), { ...nb, id: last.id }], { id: last.id, pos: 0 });
+      } else commit([...blocks, nb], { id: nb.id, pos: 0 });
+      return;
+    }
+    const pos = refs.current.get(b.id)?.selectionStart ?? b.text.length;
+    const replaced: Block =
+      b.type === 'check' ? { id: b.id, type: 'text', text: b.text } : { id: b.id, type: 'check', text: b.text, checked: false };
+    commit(blocks.map((x, j) => (j === i ? replaced : x)), { id: b.id, pos });
+  };
+
+  /** Insert media after the focused line (or at the end), followed by an empty line to keep typing. */
+  const insertMedia = (media: Block[]) => {
+    let i = focusIndex();
+    if (i < 0) i = blocks.length - 1;
+    const after = blocks[i + 1];
+    const tail = after && isLine(after) ? [] : [textBlock()];
+    const next = [...blocks.slice(0, i + 1), ...media, ...tail, ...blocks.slice(i + 1)];
+    const focusTarget = tail[0] ?? after;
+    commit(next, focusTarget ? { id: focusTarget.id, pos: 0 } : undefined);
+  };
+
+  const onFiles = async (files: FileList | null) => {
+    if (!files?.length) return;
+    const media: Block[] = [];
+    for (const f of Array.from(files)) {
+      if (!f.type.startsWith('image/')) continue;
+      try {
+        const img = await loadImageFile(f);
+        media.push({ id: uid(), type: 'image', ...img });
+      } catch {
+        overlay.toast('Unable to add image');
+      }
+    }
+    if (media.length) insertMedia(media);
+  };
+
+  const finishDrawing = (strokes: Stroke[], canvasWidth: number) => {
+    const existing = drawing?.block;
+    setDrawing(null);
+    const out = exportDrawing(strokes, canvasWidth);
+    if (existing) {
+      if (!out) commit(blocks.filter((b) => b.id !== existing.id));
+      else commit(blocks.map((b) => (b.id === existing.id ? { ...existing, strokes, canvasWidth, ...out } : b)));
+      return;
+    }
+    if (!out) return;
+    const block: DrawingBlock = { id: uid(), type: 'drawing', strokes, canvasWidth, ...out };
+    // A brand-new empty note becomes a handwritten note.
+    if (blocks.length === 1 && isLine(blocks[0]) && !blocks[0].text) commit([block, blocks[0]]);
+    else insertMedia([block]);
+  };
+
+  const mediaTap = async (i: number) => {
+    const b = blocks[i];
+    if (b.type === 'drawing') {
+      setDrawing({ block: b });
+      return;
+    }
+    const choice = await overlay.sheet({ actions: [{ label: 'Save Image' }, { label: 'Delete', destructive: true }] });
+    if (choice === 0 && b.type === 'image') {
+      const a = document.createElement('a');
+      a.href = b.src;
+      a.download = 'image';
+      a.click();
+    }
+    if (choice === 1) commit(blocks.filter((_, j) => j !== i));
+  };
+
+  const tapTail = () => {
+    const last = blocks[blocks.length - 1];
+    if (last && isLine(last)) {
+      pendingFocus.current = { id: last.id, pos: last.text.length };
+      setWidthTick((t) => t + 1);
+    } else {
+      const nb = textBlock();
+      commit([...blocks, nb], { id: nb.id, pos: 0 });
+    }
+  };
+
+  // ----- note-level actions -----
+
+  const share = async () => {
+    const text = noteText(note);
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: noteTitle(note), text });
+        return;
+      }
+    } catch {
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      overlay.toast('Copied to Clipboard');
+    } catch {
+      overlay.toast('Unable to share');
+    }
+  };
+
+  const lockNote = async () => {
+    if (!data.settings.passwordHash) {
+      for (;;) {
+        const r = await overlay.dialog({
+          title: 'Set Password',
+          message: 'Create a password for your locked notes. If you forget it, you won’t be able to view them.',
+          fields: [
+            { placeholder: 'Password', type: 'password' },
+            { placeholder: 'Verify', type: 'password' },
+            { placeholder: 'Hint (Recommended)', optional: true },
+          ],
+          buttons: [{ label: 'Cancel', style: 'cancel' }, { label: 'Done', requiresInput: true }],
+        });
+        if (r.index !== 1) return;
+        const [pw, verify, hint] = r.values;
+        if (pw !== verify) {
+          await overlay.dialog({ title: 'Passwords Don’t Match', message: 'Please try again.', buttons: [{ label: 'OK' }] });
+          continue;
+        }
+        actions.settings({ passwordHash: await hashPassword(pw), passwordHint: hint.trim() });
+        break;
+      }
+    }
+    nav.setUnlocked(true);
+    actions.setLocked(note.id, true);
+    overlay.toast('Note Locked');
+  };
+
+  const moveNote = async () => {
+    const targets = data.folders.filter((f) => f.id !== note.folderId);
+    if (!targets.length) {
+      overlay.toast('No other folders');
+      return;
+    }
+    const i = await overlay.sheet({ title: 'Move Note to', actions: targets.map((f) => ({ label: f.name })) });
+    if (i >= 0) actions.move([note.id], targets[i].id);
+  };
+
+  const openMore = (e: React.MouseEvent<HTMLButtonElement>) => {
+    overlay.menu(e.currentTarget, [
+      [
+        note.pinned
+          ? { label: 'Unpin', icon: <PinSlash size={20} />, onSelect: () => actions.setPinned(note.id, false) }
+          : { label: 'Pin', icon: <Pin size={20} />, onSelect: () => actions.setPinned(note.id, true) },
+        note.locked
+          ? { label: 'Remove', icon: <LockOpen size={20} />, onSelect: () => actions.setLocked(note.id, false) }
+          : { label: 'Lock', icon: <Lock size={20} />, onSelect: () => void lockNote() },
+      ],
+      [
+        { label: 'Move Note', icon: <Folder size={20} />, onSelect: () => void moveNote() },
+        { label: 'Share Note', icon: <ShareIcon size={20} />, onSelect: () => void share() },
+      ],
+      [
+        {
+          label: 'Delete',
+          icon: <Trash size={20} />,
+          destructive: true,
+          onSelect: () => {
+            actions.trash([note.id]);
+            nav.pop();
+          },
+        },
+      ],
+    ]);
+  };
+
+  const compose = () => {
+    if (isNoteEmpty(note)) {
+      pendingFocus.current = { id: blocks.find(isLine)?.id ?? '', pos: 0 };
+      setWidthTick((t) => t + 1);
+      return;
+    }
+    nav.replace({ kind: 'note', noteId: actions.createNote(note.folderId), autoFocus: true });
+  };
+
+  const editing = focusedId !== null;
+  const firstLineIndex = blocks.findIndex(isLine);
+
+  return (
+    <div className="page editor-page">
+      <TopBar
+        left={<BackButton onClick={nav.pop} />}
+        right={
+          <>
+            {note.locked && (
+              <GlassButton label="Lock Now" onClick={() => nav.setUnlocked(false)}>
+                <LockOpen size={20} />
+              </GlassButton>
+            )}
+            <div className="glass glass-pill icon-pill">
+              <button aria-label="Share" onMouseDown={(e) => e.preventDefault()} onClick={() => void share()}>
+                <ShareIcon size={24} />
+              </button>
+              <button aria-label="More" onMouseDown={(e) => e.preventDefault()} onClick={openMore}>
+                <Ellipsis size={24} />
+              </button>
+            </div>
+            {editing && (
+              <button
+                className="done-button"
+                aria-label="Done"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => (document.activeElement as HTMLElement | null)?.blur()}
+              >
+                <Check size={26} />
+              </button>
+            )}
+          </>
+        }
+      />
+      <div className="scroll editor-scroll">
+        {!isNoteEmpty(note) && <div className="note-date">{longDate(note.updatedAt)}</div>}
+        <div className="note-body">
+          {blocks.map((b, i) => {
+            if (!isLine(b)) {
+              return (
+                <div key={b.id} className={`block media ${b.type}`} onClick={() => void mediaTap(i)}>
+                  <img src={b.src} alt="" className={b.type === 'drawing' ? 'ink' : ''} style={{ aspectRatio: `${b.width} / ${b.height}` }} />
+                </div>
+              );
+            }
+            const isTitle = i === firstLineIndex && i === 0 && b.type === 'text';
+            return (
+              <div key={b.id} className={`block line ${b.type} ${isTitle ? 'title' : ''} ${b.type === 'check' && b.checked ? 'checked' : ''}`}>
+                {b.type === 'check' && (
+                  <button
+                    className="checkbox"
+                    aria-label={b.checked ? 'Uncheck' : 'Check'}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => toggleChecked(i)}
+                  >
+                    {b.checked && <Check size={15} />}
+                  </button>
+                )}
+                <AutoTextarea
+                  value={b.text}
+                  refFn={(el) => {
+                    if (el) refs.current.set(b.id, el);
+                    else refs.current.delete(b.id);
+                  }}
+                  onChange={(v) => setText(i, v)}
+                  onKeyDown={(e) => onKeyDown(i, e)}
+                  onFocus={(el) => {
+                    lastFocus.current = { id: b.id, pos: el.selectionStart };
+                    setFocusedId(b.id);
+                  }}
+                  onSelect={(el) => {
+                    lastFocus.current = { id: b.id, pos: el.selectionStart };
+                  }}
+                  onBlur={() => {
+                    window.setTimeout(() => {
+                      if (!(document.activeElement instanceof HTMLTextAreaElement)) setFocusedId(null);
+                    }, 0);
+                  }}
+                />
+              </div>
+            );
+          })}
+        </div>
+        <div className="editor-tail" onClick={tapTail} />
+      </div>
+      <div className="bottom-bar editor-bar" style={keyboard ? { bottom: keyboard + 8 } : undefined}>
+        <div className="glass glass-pill tool-pill">
+          <button aria-label="Checklist" onMouseDown={(e) => e.preventDefault()} onClick={toggleChecklist}>
+            <Checklist size={27} />
+          </button>
+          <button aria-label="Attach" onMouseDown={(e) => e.preventDefault()} onClick={() => fileInput.current?.click()}>
+            <Paperclip size={26} />
+          </button>
+          <button
+            aria-label="Markup"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              (document.activeElement as HTMLElement | null)?.blur();
+              setDrawing({});
+            }}
+          >
+            <Markup size={27} />
+          </button>
+        </div>
+        <GlassButton label="New Note" className={`bar-circle ${isNoteEmpty(note) ? 'dim' : ''}`} onClick={compose}>
+          <Compose size={26} />
+        </GlassButton>
+      </div>
+      <input
+        ref={fileInput}
+        type="file"
+        accept="image/*"
+        multiple
+        hidden
+        onChange={(e) => {
+          void onFiles(e.target.files);
+          e.target.value = '';
+        }}
+      />
+      {drawing && (
+        <DrawingEditor
+          initial={drawing.block}
+          onDone={finishDrawing}
+          onDelete={
+            drawing.block
+              ? () => {
+                  const id = drawing.block!.id;
+                  setDrawing(null);
+                  commit(blocks.filter((b) => b.id !== id));
+                }
+              : undefined
+          }
+        />
+      )}
+    </div>
+  );
+}
+
+function AutoTextarea({
+  value,
+  refFn,
+  onChange,
+  onKeyDown,
+  onFocus,
+  onBlur,
+  onSelect,
+}: {
+  value: string;
+  refFn: (el: HTMLTextAreaElement | null) => void;
+  onChange: (v: string) => void;
+  onKeyDown: (e: React.KeyboardEvent<HTMLTextAreaElement>) => void;
+  onFocus: (el: HTMLTextAreaElement) => void;
+  onBlur: () => void;
+  onSelect: (el: HTMLTextAreaElement) => void;
+}) {
+  const el = useRef<HTMLTextAreaElement | null>(null);
+  useLayoutEffect(() => {
+    const t = el.current;
+    if (!t) return;
+    t.style.height = '0px';
+    t.style.height = `${t.scrollHeight}px`;
+  });
+  return (
+    <textarea
+      ref={(t) => {
+        el.current = t;
+        refFn(t);
+      }}
+      rows={1}
+      value={value}
+      spellCheck={false}
+      onChange={(e) => onChange(e.target.value)}
+      onKeyDown={onKeyDown}
+      onFocus={(e) => onFocus(e.currentTarget)}
+      onBlur={onBlur}
+      onSelect={(e) => onSelect(e.currentTarget)}
+    />
+  );
+}

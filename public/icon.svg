@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="top" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffd84a"/>
+      <stop offset="1" stop-color="#f5bd1f"/>
+    </linearGradient>
+    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#f1f1f1"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#paper)"/>
+  <rect width="512" height="150" fill="url(#top)"/>
+  <rect y="150" width="512" height="6" fill="#d9a514" opacity=".35"/>
+  <g stroke="#c9c9ce" stroke-width="7">
+    <line x1="0" y1="250" x2="512" y2="250"/>
+    <line x1="0" y1="340" x2="512" y2="340"/>
+    <line x1="0" y1="430" x2="512" y2="430"/>
+  </g>
+  <g fill="#b9b9bd">
+    <circle cx="50" cy="194" r="6"/><circle cx="100" cy="194" r="6"/><circle cx="150" cy="194" r="6"/><circle cx="200" cy="194" r="6"/><circle cx="250" cy="194" r="6"/><circle cx="300" cy="194" r="6"/><circle cx="350" cy="194" r="6"/><circle cx="400" cy="194" r="6"/><circle cx="450" cy="194" r="6"/>
+  </g>
+</svg>

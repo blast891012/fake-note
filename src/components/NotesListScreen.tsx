@@ -1,0 +1,323 @@
+import { useMemo, useState } from 'react';
+import { useStore } from '../store';
+import { useNav } from '../nav';
+import { useOverlay, type MenuItem } from './Overlay';
+import { BackButton, GlassButton, TopBar } from './Chrome';
+import SearchBar from './SearchBar';
+import SwipeRow from './SwipeRow';
+import { Compose, Ellipsis, Folder, Gallery, ListIcon, Lock, LockOpen, Pin, PinSlash, Recover, SelectIcon, Trash, Check, Calendar, SortIcon } from './Icons';
+import { DELETED_FOLDER_ID, DEFAULT_FOLDER_ID, type Note, type SortBy } from '../types';
+import { dateGroup, rowDate } from '../lib/date';
+import { matchesQuery, noteThumbnail, notePreview, noteTitle } from '../lib/note';
+
+const SORT_LABELS: Record<SortBy, string> = { edited: 'Date Edited', created: 'Date Created', title: 'Title' };
+
+interface Section {
+  label: string;
+  notes: Note[];
+}
+
+export default function NotesListScreen({ folderId }: { folderId: string }) {
+  const { data, actions } = useStore();
+  const nav = useNav();
+  const overlay = useOverlay();
+  const [query, setQuery] = useState('');
+  const [scrolled, setScrolled] = useState(false);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const { settings } = data;
+  const isDeleted = folderId === DELETED_FOLDER_ID;
+  const folder = data.folders.find((f) => f.id === folderId);
+  const title = isDeleted ? 'Recently Deleted' : folder?.name ?? 'Notes';
+
+  const notes = useMemo(
+    () =>
+      data.notes.filter((n) => (isDeleted ? n.deletedAt !== null : n.deletedAt === null && n.folderId === folderId)),
+    [data.notes, folderId, isDeleted],
+  );
+
+  const tsOf = (n: Note) => (settings.sortBy === 'created' ? n.createdAt : n.updatedAt);
+
+  const sections = useMemo<Section[]>(() => {
+    const visible = notes.filter((n) => matchesQuery(n, query));
+    const sorted = [...visible].sort((a, b) =>
+      settings.sortBy === 'title'
+        ? noteTitle(a).localeCompare(noteTitle(b))
+        : settings.sortBy === 'created'
+          ? b.createdAt - a.createdAt
+          : b.updatedAt - a.updatedAt,
+    );
+    const out: Section[] = [];
+    const pinned = sorted.filter((n) => n.pinned);
+    if (pinned.length) out.push({ label: 'Pinned', notes: pinned });
+    const rest = sorted.filter((n) => !n.pinned);
+    if (settings.groupByDate && settings.sortBy !== 'title') {
+      const now = Date.now();
+      for (const n of rest) {
+        const label = dateGroup(settings.sortBy === 'created' ? n.createdAt : n.updatedAt, now);
+        const last = out[out.length - 1];
+        if (last && last.label === label) last.notes.push(n);
+        else out.push({ label, notes: [n] });
+      }
+    } else if (rest.length) {
+      out.push({ label: pinned.length ? 'Notes' : '', notes: rest });
+    }
+    return out;
+  }, [notes, query, settings.sortBy, settings.groupByDate]);
+
+  const toggleSelect = (id: string) => {
+    const next = new Set(selected);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    setSelected(next);
+  };
+
+  const exitSelect = () => {
+    setSelecting(false);
+    setSelected(new Set());
+  };
+
+  const moveNotes = async (ids: string[]) => {
+    const targets = data.folders.filter((f) => f.id !== folderId);
+    if (!targets.length) {
+      overlay.toast('No other folders');
+      return;
+    }
+    const i = await overlay.sheet({
+      title: `Move ${ids.length === 1 ? 'Note' : `${ids.length} Notes`} to`,
+      actions: targets.map((f) => ({ label: f.name })),
+    });
+    if (i < 0) return;
+    actions.move(ids, targets[i].id);
+    exitSelect();
+  };
+
+  const deleteForever = async (ids: string[]) => {
+    const r = await overlay.dialog({
+      title: ids.length === 1 ? 'Delete Note?' : `Delete ${ids.length} Notes?`,
+      message: 'This cannot be undone.',
+      buttons: [{ label: 'Cancel', style: 'cancel' }, { label: 'Delete', style: 'destructive' }],
+    });
+    if (r.index === 1) {
+      actions.purge(ids);
+      exitSelect();
+    }
+  };
+
+  const openNote = async (note: Note) => {
+    if (selecting) {
+      toggleSelect(note.id);
+      return;
+    }
+    if (isDeleted) {
+      const i = await overlay.sheet({
+        title: 'Recently deleted notes can’t be edited. Recover this note to edit it.',
+        actions: [{ label: 'Recover' }, { label: 'Delete', destructive: true }],
+      });
+      if (i === 0) actions.recover([note.id]);
+      if (i === 1) void deleteForever([note.id]);
+      return;
+    }
+    nav.push({ kind: 'note', noteId: note.id });
+  };
+
+  const openMenu = (e: React.MouseEvent<HTMLButtonElement>) => {
+    const sortItems: MenuItem[][] = [
+      (['edited', 'created', 'title'] as SortBy[]).map((s) => ({
+        label: SORT_LABELS[s],
+        checked: settings.sortBy === s,
+        onSelect: () => actions.settings({ sortBy: s }),
+      })),
+    ];
+    const groupItems: MenuItem[][] = [
+      [
+        { label: 'On', checked: settings.groupByDate, onSelect: () => actions.settings({ groupByDate: true }) },
+        { label: 'Off', checked: !settings.groupByDate, onSelect: () => actions.settings({ groupByDate: false }) },
+      ],
+    ];
+    const sections: MenuItem[][] = [
+      [
+        settings.gallery
+          ? { label: 'View as List', icon: <ListIcon size={20} />, onSelect: () => actions.settings({ gallery: false }) }
+          : { label: 'View as Gallery', icon: <Gallery size={20} />, onSelect: () => actions.settings({ gallery: true }) },
+        { label: 'Select Notes', icon: <SelectIcon size={20} />, disabled: !notes.length, onSelect: () => setSelecting(true) },
+      ],
+      [
+        { label: 'Sort By', detail: SORT_LABELS[settings.sortBy], icon: <SortIcon size={20} />, submenu: sortItems },
+        { label: 'Group By Date', detail: settings.groupByDate ? 'On' : 'Off', icon: <Calendar size={20} />, submenu: groupItems },
+      ],
+    ];
+    if (isDeleted && notes.length) {
+      sections.push([
+        { label: 'Delete All', icon: <Trash size={20} />, destructive: true, onSelect: () => void deleteForever(notes.map((n) => n.id)) },
+      ]);
+    }
+    overlay.menu(e.currentTarget, sections);
+  };
+
+  const compose = () => {
+    const id = actions.createNote(isDeleted ? DEFAULT_FOLDER_ID : folderId);
+    nav.push({ kind: 'note', noteId: id, autoFocus: true });
+  };
+
+  const renderRow = (note: Note) => {
+    const locked = note.locked;
+    const thumb = locked ? null : noteThumbnail(note);
+    const isSel = selected.has(note.id);
+    const leading = isDeleted
+      ? []
+      : [
+          {
+            label: note.pinned ? 'Unpin' : 'Pin',
+            icon: note.pinned ? <PinSlash size={22} style={{ ['--slash-bg' as string]: '#ff9f0a' }} /> : <Pin size={22} />,
+            color: '#ff9f0a',
+            onAction: () => actions.setPinned(note.id, !note.pinned),
+          },
+        ];
+    const trailing = isDeleted
+      ? [
+          { label: 'Delete', icon: <Trash size={22} />, color: '#ff3b30', onAction: () => void deleteForever([note.id]) },
+          { label: 'Recover', icon: <Recover size={22} />, color: '#007aff', onAction: () => actions.recover([note.id]) },
+        ]
+      : [
+          { label: 'Delete', icon: <Trash size={22} />, color: '#ff3b30', onAction: () => actions.trash([note.id]) },
+          { label: 'Move', icon: <Folder size={22} />, color: '#5e5ce6', onAction: () => void moveNotes([note.id]) },
+        ];
+
+    if (settings.gallery) {
+      return (
+        <button key={note.id} className={`gallery-item ${isSel ? 'selected' : ''}`} onClick={() => void openNote(note)}>
+          <div className="gallery-preview">
+            {locked ? (
+              <div className="gallery-locked"><Lock size={28} /></div>
+            ) : thumb ? (
+              <img src={thumb.src} alt="" className={thumb.drawing ? 'ink' : ''} />
+            ) : (
+              <div className="gallery-text">
+                <b>{noteTitle(note)}</b>
+                <span>{notePreview(note)}</span>
+              </div>
+            )}
+            {selecting && <span className={`select-circle ${isSel ? 'on' : ''}`}>{isSel && <Check size={14} />}</span>}
+          </div>
+          <div className="gallery-title">{noteTitle(note)}</div>
+          <div className="gallery-date">{rowDate(tsOf(note))}</div>
+        </button>
+      );
+    }
+
+    return (
+      <SwipeRow
+        key={note.id}
+        id={note.id}
+        openId={openId}
+        setOpenId={setOpenId}
+        leading={leading}
+        trailing={trailing}
+        disabled={selecting}
+        onTap={() => void openNote(note)}
+      >
+        <div className={`note-row ${selecting ? 'selecting' : ''}`}>
+          {selecting && <span className={`select-circle ${isSel ? 'on' : ''}`}>{isSel && <Check size={14} />}</span>}
+          <div className="row-indicator">
+            {locked && (nav.unlocked ? <LockOpen size={17} /> : <Lock size={17} />)}
+          </div>
+          <div className="row-main">
+            <div className="row-title">{noteTitle(note)}</div>
+            <div className="row-sub">
+              <span className="row-date">{rowDate(tsOf(note))}</span>
+              <span className="row-preview">{locked ? 'Locked' : notePreview(note)}</span>
+            </div>
+          </div>
+          {thumb && (
+            <div className="row-thumb">
+              <img src={thumb.src} alt="" className={thumb.drawing ? 'ink' : ''} />
+            </div>
+          )}
+        </div>
+      </SwipeRow>
+    );
+  };
+
+  const selIds = [...selected];
+
+  return (
+    <div className="page list-page">
+      <TopBar
+        left={<BackButton onClick={nav.pop} />}
+        center={title}
+        showCenter={scrolled}
+        right={
+          selecting ? (
+            <button className="glass glass-pill text-button accent" onClick={exitSelect}>Done</button>
+          ) : (
+            <GlassButton label="More" onClick={openMenu}>
+              <Ellipsis size={24} />
+            </GlassButton>
+          )
+        }
+      />
+      <div
+        className="scroll"
+        onScroll={(e) => {
+          const s = e.currentTarget.scrollTop > 48;
+          if (s !== scrolled) setScrolled(s);
+          if (openId) setOpenId(null);
+        }}
+      >
+        <header className="large-header">
+          <h1>{title}</h1>
+          <div className="count">{notes.length} {notes.length === 1 ? 'Note' : 'Notes'}</div>
+        </header>
+        {isDeleted && notes.length > 0 && !query && (
+          <p className="list-footnote">Notes are available here for 30 days. After that time, notes will be permanently deleted.</p>
+        )}
+        {sections.map((s) => (
+          <section key={s.label || 'all'} className="list-section">
+            {s.label && <h2>{s.label}</h2>}
+            <div className={settings.gallery ? 'gallery' : 'card'}>{s.notes.map(renderRow)}</div>
+          </section>
+        ))}
+        {!sections.length && <div className="empty">{query ? 'No Results' : 'No Notes'}</div>}
+        <div className="scroll-spacer" />
+      </div>
+      {
+        (selecting ? (
+          <div className="bottom-bar">
+            <div className="glass select-bar">
+              {isDeleted ? (
+                <button disabled={!selIds.length} onClick={() => { actions.recover(selIds); exitSelect(); }}>Recover</button>
+              ) : (
+                <button disabled={!selIds.length} onClick={() => void moveNotes(selIds)}>Move</button>
+              )}
+              <span className="select-count">{selIds.length ? `${selIds.length} Selected` : 'Select Notes'}</span>
+              <button
+                className="destructive"
+                disabled={!selIds.length}
+                onClick={() => {
+                  if (isDeleted) void deleteForever(selIds);
+                  else {
+                    actions.trash(selIds);
+                    exitSelect();
+                  }
+                }}
+              >
+                Delete
+              </button>
+            </div>
+          </div>
+        ) : (
+          <SearchBar
+            query={query}
+            setQuery={setQuery}
+            trailing={
+              <GlassButton label="New Note" className="bar-circle" onClick={compose}>
+                <Compose size={26} />
+              </GlassButton>
+            }
+          />
+        ))}
+    </div>
+  );
+}
