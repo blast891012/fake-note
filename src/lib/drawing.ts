@@ -96,7 +96,11 @@ export function scaleStrokes(strokes: Stroke[], factor: number): Stroke[] {
 }
 
 /** Renders strokes to a PNG cropped vertically to the ink. Returns null when nothing visible remains. */
-export function exportDrawing(strokes: Stroke[], canvasWidth: number): { src: string; width: number; height: number } | null {
+export function exportDrawing(
+  strokes: Stroke[],
+  canvasWidth: number,
+  cropTop = true,
+): { src: string; width: number; height: number } | null {
   const ink = strokes.filter((s) => s.tool !== 'eraser');
   if (!ink.length) return null;
   let minY = Infinity;
@@ -108,7 +112,7 @@ export function exportDrawing(strokes: Stroke[], canvasWidth: number): { src: st
     }
   }
   const pad = 16;
-  const top = Math.max(0, minY - pad);
+  const top = cropTop ? Math.max(0, minY - pad) : 0;
   const height = Math.max(40, Math.ceil(maxY + pad - top));
   const scale = 2;
   const canvas = document.createElement('canvas');

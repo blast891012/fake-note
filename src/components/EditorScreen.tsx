@@ -4,14 +4,17 @@ import { useNav } from '../nav';
 import { useOverlay } from './Overlay';
 import { BackButton, GlassButton, TopBar } from './Chrome';
 import DrawingEditor from './DrawingEditor';
-import { Check, Checklist, Compose, Ellipsis, Folder, Lock, LockOpen, Markup, Paperclip, Pin, PinSlash, ShareIcon, Trash } from './Icons';
+import MagicPicker from './MagicPicker';
+import { Check, Checklist, Compose, Ellipsis, Folder, Lock, LockOpen, Markup, Paperclip, Pin, PinSlash, ShareIcon, Trash, Undo } from './Icons';
 import type { Block, DrawingBlock, LineBlock, Note, Stroke } from '../types';
 import { uid } from '../lib/id';
 import { longDate } from '../lib/date';
-import { isNoteEmpty, noteText, noteTitle } from '../lib/note';
+import { isNoteEmpty, lineBlocks, noteText, noteTitle } from '../lib/note';
 import { exportDrawing, loadImageFile } from '../lib/drawing';
 import { hashPassword } from '../lib/crypto';
 import { useKeyboardInset } from '../lib/useKeyboardInset';
+import { handwrittenNumber } from '../lib/handwriting';
+import { countryNoteBlocks, findCountryNote } from '../lib/magic';
 
 const isLine = (b: Block): b is LineBlock => b.type === 'text' || b.type === 'check';
 const textBlock = (text = ''): Block => ({ id: uid(), type: 'text', text });
@@ -93,10 +96,31 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
   const [drawing, setDrawing] = useState<{ block?: DrawingBlock } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const [, setWidthTick] = useState(0);
+  const [picker, setPicker] = useState(false);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const pressTimer = useRef<number>();
 
-  const commit = (next: Block[], focus?: Focus) => {
+  // Undo history for this editing session; consecutive typing is grouped.
+  const history = useRef<Block[][]>([]);
+  const lastTyping = useRef(0);
+  const [undoCount, setUndoCount] = useState(0);
+
+  const commit = (next: Block[], focus?: Focus, typing = false) => {
     if (focus) pendingFocus.current = focus;
+    const now = Date.now();
+    if (!typing || now - lastTyping.current > 1500) {
+      history.current = [...history.current.slice(-99), blocks];
+      setUndoCount(history.current.length);
+    }
+    lastTyping.current = typing ? now : 0;
     actions.setBlocks(note.id, next);
+  };
+
+  const undo = () => {
+    const prev = history.current.pop();
+    setUndoCount(history.current.length);
+    lastTyping.current = 0;
+    if (prev) actions.setBlocks(note.id, prev);
   };
 
   useLayoutEffect(() => {
@@ -122,7 +146,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
     const b = blocks[i];
     if (!isLine(b)) return;
     if (!value.includes('\n')) {
-      commit(blocks.map((x, j) => (j === i ? { ...b, text: value } : x)));
+      commit(blocks.map((x, j) => (j === i ? { ...b, text: value } : x)), undefined, true);
       return;
     }
     // Pasted or keyboard-inserted newlines become separate lines.
@@ -252,7 +276,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
   const finishDrawing = (strokes: Stroke[], canvasWidth: number) => {
     const existing = drawing?.block;
     setDrawing(null);
-    const out = exportDrawing(strokes, canvasWidth);
+    const out = exportDrawing(strokes, canvasWidth, !existing?.fullCanvas);
     if (existing) {
       if (!out) commit(blocks.filter((b) => b.id !== existing.id));
       else commit(blocks.map((b) => (b.id === existing.id ? { ...existing, strokes, canvasWidth, ...out } : b)));
@@ -290,6 +314,35 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
       const nb = textBlock();
       commit([...blocks, nb], { id: nb.id, pos: 0 });
     }
+  };
+
+  // ----- secret number trick -----
+
+  const startPress = () => {
+    window.clearTimeout(pressTimer.current);
+    pressTimer.current = window.setTimeout(() => {
+      (document.activeElement as HTMLElement | null)?.blur();
+      navigator.vibrate?.(10);
+      setPicker(true);
+    }, 600);
+  };
+  const endPress = () => window.clearTimeout(pressTimer.current);
+
+  const performMagic = (n: number) => {
+    setPicker(false);
+    const w = window.innerWidth;
+    const contentTop = scrollRef.current ? parseFloat(getComputedStyle(scrollRef.current).paddingTop) || 0 : 0;
+    const strokes = handwrittenNumber(String(n), w / 2, window.innerHeight * 0.47 - contentTop, Math.min(1.1, w / 393));
+    const out = exportDrawing(strokes, w, false);
+    if (out) {
+      const block: DrawingBlock = { id: uid(), type: 'drawing', strokes, canvasWidth: w, fullCanvas: true, ...out };
+      const hasContent = blocks.some((b) => !isLine(b) || b.text.trim());
+      if (hasContent) insertMedia([block]);
+      else commit([block, textBlock()]);
+    }
+    // Silently move 日本 to position n in the 「國家」 note (edited date unchanged).
+    const countryNote = findCountryNote(data.notes);
+    if (countryNote && countryNote.id !== note.id) actions.setBlocks(countryNote.id, countryNoteBlocks(n), false);
   };
 
   // ----- note-level actions -----
@@ -401,6 +454,11 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
                 <LockOpen size={20} />
               </GlassButton>
             )}
+            {undoCount > 0 && (
+              <GlassButton label="Undo" onClick={undo}>
+                <Undo size={22} />
+              </GlassButton>
+            )}
             <div className="glass glass-pill icon-pill">
               <button aria-label="Share" onMouseDown={(e) => e.preventDefault()} onClick={() => void share()}>
                 <ShareIcon size={24} />
@@ -422,8 +480,16 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
           </>
         }
       />
-      <div className="scroll editor-scroll">
-        {!isNoteEmpty(note) && <div className="note-date">{longDate(note.updatedAt)}</div>}
+      <div
+        className="magic-trigger"
+        onPointerDown={startPress}
+        onPointerUp={endPress}
+        onPointerLeave={endPress}
+        onPointerCancel={endPress}
+        onContextMenu={(e) => e.preventDefault()}
+      />
+      <div className="scroll editor-scroll" ref={scrollRef}>
+        {lineBlocks(note).some((b) => b.text.trim()) && <div className="note-date">{longDate(note.updatedAt)}</div>}
         <div className="note-body">
           {blocks.map((b, i) => {
             if (!isLine(b)) {
@@ -507,6 +573,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
           e.target.value = '';
         }}
       />
+      {picker && <MagicPicker onDone={performMagic} onCancel={() => setPicker(false)} />}
       {drawing && (
         <DrawingEditor
           initial={drawing.block}

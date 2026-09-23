@@ -775,6 +775,11 @@ textarea {
   max-width: 100%;
   border-radius: 10px;
 }
+.block.media.drawing {
+  /* Drawings span the full screen width so strokes stay where they were drawn. */
+  margin-left: -20px;
+  margin-right: -20px;
+}
 .block.media.drawing img {
   width: 100%;
   border-radius: 0;
@@ -1237,4 +1242,47 @@ textarea {
   z-index: 120;
   animation: pop-in 0.25s var(--ease);
   white-space: nowrap;
+}
+
+/* ---------- secret number picker ---------- */
+
+.magic-trigger {
+  position: absolute;
+  top: calc(var(--safe-top) + 8px);
+  left: 50%;
+  width: 110px;
+  height: 46px;
+  transform: translateX(-50%);
+  z-index: 11;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+}
+.magic-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.magic-pad {
+  display: grid;
+  grid-template-columns: repeat(3, 64px);
+  gap: 6px;
+  padding: 10px;
+  border-radius: 24px;
+  background: var(--menu-bg);
+  -webkit-backdrop-filter: blur(30px) saturate(180%);
+  backdrop-filter: blur(30px) saturate(180%);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.12);
+  animation: pop-in 0.18s var(--ease);
+}
+.magic-key {
+  height: 56px;
+  border-radius: 16px;
+  font-size: 24px;
+  color: var(--secondary);
+}
+.magic-key:active {
+  background: var(--fill);
 }
