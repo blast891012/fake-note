@@ -1,0 +1,82 @@
+export type ToolId = 'pen' | 'monoline' | 'highlighter' | 'eraser' | 'pencil' | 'fountain';
+
+export interface Stroke {
+  tool: ToolId;
+  color: string;
+  width: number;
+  /** Flat list of x, y, pressure triples in canvas CSS pixels. */
+  points: number[];
+}
+
+export interface TextBlock {
+  id: string;
+  type: 'text';
+  text: string;
+}
+
+export interface CheckBlock {
+  id: string;
+  type: 'check';
+  text: string;
+  checked: boolean;
+}
+
+export interface ImageBlock {
+  id: string;
+  type: 'image';
+  src: string;
+  width: number;
+  height: number;
+}
+
+export interface DrawingBlock {
+  id: string;
+  type: 'drawing';
+  strokes: Stroke[];
+  /** Width of the canvas the strokes were drawn on. */
+  canvasWidth: number;
+  /** Rendered (cropped) PNG preview. */
+  src: string;
+  width: number;
+  height: number;
+}
+
+export type Block = TextBlock | CheckBlock | ImageBlock | DrawingBlock;
+export type LineBlock = TextBlock | CheckBlock;
+
+export interface Note {
+  id: string;
+  folderId: string;
+  blocks: Block[];
+  createdAt: number;
+  updatedAt: number;
+  pinned: boolean;
+  locked: boolean;
+  deletedAt: number | null;
+}
+
+export interface Folder {
+  id: string;
+  name: string;
+  createdAt: number;
+}
+
+export type SortBy = 'edited' | 'created' | 'title';
+
+export interface Settings {
+  sortBy: SortBy;
+  groupByDate: boolean;
+  gallery: boolean;
+  passwordHash: string | null;
+  passwordHint: string;
+}
+
+export interface AppData {
+  version: 1;
+  notes: Note[];
+  folders: Folder[];
+  settings: Settings;
+}
+
+export const DEFAULT_FOLDER_ID = 'notes';
+export const DELETED_FOLDER_ID = '__deleted__';
