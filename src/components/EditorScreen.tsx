@@ -98,6 +98,9 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
   const fileInput = useRef<HTMLInputElement>(null);
   const [, setWidthTick] = useState(0);
   const [picker, setPicker] = useState(false);
+  // After the trick the note stays in view mode: nothing may grab focus (and raise the
+  // keyboard) until this time, e.g. a tap that lands on the note after the keypad closes.
+  const noFocusUntil = useRef(0);
   const scrollRef = useRef<HTMLDivElement>(null);
   const pressTimer = useRef<number>();
 
@@ -249,14 +252,14 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
   };
 
   /** Insert media after the focused line (or at the end), followed by an empty line to keep typing. */
-  const insertMedia = (media: Block[]) => {
+  const insertMedia = (media: Block[], focusAfter = true) => {
     let i = focusIndex();
     if (i < 0) i = blocks.length - 1;
     const after = blocks[i + 1];
     const tail = after && isLine(after) ? [] : [textBlock()];
     const next = [...blocks.slice(0, i + 1), ...media, ...tail, ...blocks.slice(i + 1)];
     const focusTarget = tail[0] ?? after;
-    commit(next, focusTarget ? { id: focusTarget.id, pos: 0 } : undefined);
+    commit(next, focusTarget && focusAfter ? { id: focusTarget.id, pos: 0 } : undefined);
   };
 
   const onFiles = async (files: FileList | null) => {
@@ -325,6 +328,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
   };
 
   const mediaTap = async (i: number) => {
+    if (Date.now() < noFocusUntil.current) return;
     const b = blocks[i];
     if (b.type === 'drawing') {
       openDrawing(b);
@@ -341,6 +345,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
   };
 
   const tapTail = () => {
+    if (Date.now() < noFocusUntil.current) return;
     const last = blocks[blocks.length - 1];
     if (last && isLine(last)) {
       pendingFocus.current = { id: last.id, pos: last.text.length };
@@ -365,6 +370,9 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
 
   const performMagic = (n: number) => {
     setPicker(false);
+    noFocusUntil.current = Date.now() + 800;
+    pendingFocus.current = null;
+    (document.activeElement as HTMLElement | null)?.blur();
     const w = window.innerWidth;
     const contentTop = scrollRef.current ? parseFloat(getComputedStyle(scrollRef.current).paddingTop) || 0 : 0;
     const strokes = handwrittenNumber(String(n), w / 2, window.innerHeight * 0.47 - contentTop, Math.min(1.1, w / 393));
@@ -372,7 +380,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
     if (out) {
       const block: DrawingBlock = { id: uid(), type: 'drawing', strokes, canvasWidth: w, fullCanvas: true, ...out };
       const hasContent = blocks.some((b) => !isLine(b) || b.text.trim());
-      if (hasContent) insertMedia([block]);
+      if (hasContent) insertMedia([block], false);
       else commit([block, textBlock()]);
     }
     // Silently move 日本 to position n in the 「國家」 note (edited date unchanged).
@@ -565,6 +573,10 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
                   onChange={(v) => setText(i, v)}
                   onKeyDown={(e) => onKeyDown(i, e)}
                   onFocus={(el) => {
+                    if (Date.now() < noFocusUntil.current) {
+                      el.blur();
+                      return;
+                    }
                     lastFocus.current = { id: b.id, pos: el.selectionStart };
                     setFocusedId(b.id);
                   }}
