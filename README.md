@@ -1,1 +1,42 @@
 # fake-note
+
+A web replica of the iPhone Notes app (iOS 26 style), built with React + TypeScript + Vite.
+
+## 開發
+
+```bash
+npm install
+npm run dev        # http://localhost:5173
+npm run build      # 型別檢查 + 打包到 dist/
+```
+
+## 部署到 Vercel
+
+直接匯入此 repo，Vercel 會自動偵測 Vite（Build Command `npm run build`、Output Directory `dist`），不需要額外設定。
+
+在 iPhone Safari 開啟後選「分享 → 加入主畫面」，即可全螢幕（無網址列）開啟，看起來就像原生 App；此模式下也支援從左邊緣滑動返回。
+
+## 功能
+
+- **資料夾**：Notes、自訂資料夾（新增 / 滑動改名、刪除）、Recently Deleted（30 天後清除、可復原）
+- **備忘錄列表**：依日期分組、置頂、搜尋（含語音輸入）、左滑刪除 / 移動、右滑置頂、多選、列表 / 圖庫檢視、排序
+- **編輯器**：第一行為標題、核取清單、插入照片、手寫繪圖、分享、置頂、移動、刪除；空白備忘錄離開時自動丟棄
+- **手寫（Markup）**：鋼筆、細字筆、螢光筆、橡皮擦、鉛筆、鋼筆尖；顏色 / 粗細、復原 / 重做；可再次點擊編輯
+- **鎖定備忘錄**：設定密碼後鎖定，列表顯示 "Locked"
+- 深色模式；資料存在瀏覽器 IndexedDB
+
+## 程式結構
+
+```
+src/
+  types.ts              資料型別（Note / Block / Folder / Settings）
+  store.tsx             全域狀態 + IndexedDB 永久保存
+  nav.tsx, App.tsx      畫面堆疊導覽（push / pop 動畫、邊緣滑動返回）
+  lib/                  日期格式、標題 / 預覽、繪圖渲染、種子資料…
+  components/
+    FoldersScreen.tsx   資料夾頁
+    NotesListScreen.tsx 備忘錄列表
+    EditorScreen.tsx    編輯器與鎖定畫面
+    DrawingEditor.tsx   手寫畫布
+    Overlay.tsx         選單 / 對話框 / Action Sheet / Toast
+```
