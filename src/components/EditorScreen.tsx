@@ -10,7 +10,7 @@ import type { Block, DrawingBlock, LineBlock, Note, Stroke } from '../types';
 import { uid } from '../lib/id';
 import { longDate } from '../lib/date';
 import { isNoteEmpty, lineBlocks, noteText, noteTitle } from '../lib/note';
-import { exportDrawing, loadImageFile } from '../lib/drawing';
+import { drawingOriginY, exportDrawing, loadImageFile } from '../lib/drawing';
 import { hashPassword } from '../lib/crypto';
 import { useKeyboardInset } from '../lib/useKeyboardInset';
 import { handwrittenNumber } from '../lib/handwriting';
@@ -93,7 +93,8 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
   const pendingFocus = useRef<Focus | null>(autoFocus ? { id: blocks.find(isLine)?.id ?? '', pos: 0 } : null);
   const lastFocus = useRef<Focus | null>(null);
   const [focusedId, setFocusedId] = useState<string | null>(null);
-  const [drawing, setDrawing] = useState<{ block?: DrawingBlock } | null>(null);
+  const [drawing, setDrawing] = useState<{ block?: DrawingBlock; offsetY?: number } | null>(null);
+  const mediaRefs = useRef(new Map<string, HTMLImageElement>());
   const fileInput = useRef<HTMLInputElement>(null);
   const [, setWidthTick] = useState(0);
   const [picker, setPicker] = useState(false);
@@ -289,10 +290,44 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
     else insertMedia([block]);
   };
 
+  /** Open an existing drawing with its strokes at the same screen position as in the note. */
+  const openDrawing = (b: DrawingBlock) => {
+    const img = mediaRefs.current.get(b.id);
+    let offsetY = 0;
+    if (img) {
+      const rect = img.getBoundingClientRect();
+      const scale = rect.width / (b.canvasWidth || rect.width);
+      offsetY = rect.top - drawingOriginY(b.strokes, !b.fullCanvas) * scale;
+    }
+    (document.activeElement as HTMLElement | null)?.blur();
+    setDrawing({ block: b, offsetY });
+  };
+
+  /** The markup button edits the drawing currently on screen, or starts a new one. */
+  const openMarkup = () => {
+    let best: DrawingBlock | undefined;
+    let bestVisible = 0;
+    for (const b of blocks) {
+      if (b.type !== 'drawing') continue;
+      const rect = mediaRefs.current.get(b.id)?.getBoundingClientRect();
+      if (!rect) continue;
+      const visible = Math.min(rect.bottom, window.innerHeight) - Math.max(rect.top, 0);
+      if (visible > bestVisible) {
+        bestVisible = visible;
+        best = b;
+      }
+    }
+    if (best) openDrawing(best);
+    else {
+      (document.activeElement as HTMLElement | null)?.blur();
+      setDrawing({});
+    }
+  };
+
   const mediaTap = async (i: number) => {
     const b = blocks[i];
     if (b.type === 'drawing') {
-      setDrawing({ block: b });
+      openDrawing(b);
       return;
     }
     const choice = await overlay.sheet({ actions: [{ label: 'Save Image' }, { label: 'Delete', destructive: true }] });
@@ -495,7 +530,16 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
             if (!isLine(b)) {
               return (
                 <div key={b.id} className={`block media ${b.type}`} onClick={() => void mediaTap(i)}>
-                  <img src={b.src} alt="" className={b.type === 'drawing' ? 'ink' : ''} style={{ aspectRatio: `${b.width} / ${b.height}` }} />
+                  <img
+                    src={b.src}
+                    alt=""
+                    ref={(el) => {
+                      if (el) mediaRefs.current.set(b.id, el);
+                      else mediaRefs.current.delete(b.id);
+                    }}
+                    className={b.type === 'drawing' ? 'ink' : ''}
+                    style={{ aspectRatio: `${b.width} / ${b.height}` }}
+                  />
                 </div>
               );
             }
@@ -550,10 +594,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
           <button
             aria-label="Markup"
             onMouseDown={(e) => e.preventDefault()}
-            onClick={() => {
-              (document.activeElement as HTMLElement | null)?.blur();
-              setDrawing({});
-            }}
+            onClick={openMarkup}
           >
             <Markup size={27} />
           </button>
@@ -577,6 +618,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
       {drawing && (
         <DrawingEditor
           initial={drawing.block}
+          offsetY={drawing.offsetY}
           onDone={finishDrawing}
           onDelete={
             drawing.block

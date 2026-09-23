@@ -156,6 +156,23 @@ export default function App() {
     }
   };
 
+  // Match the status bar / page background to the visible screen (white while in a note).
+  const topKind = stack[stack.length - 1].route.kind;
+  useEffect(() => {
+    const apply = () => {
+      const color = getComputedStyle(document.documentElement)
+        .getPropertyValue(topKind === 'note' ? '--paper' : '--bg')
+        .trim();
+      document.querySelector('meta[name="theme-color"]')?.setAttribute('content', color);
+      document.documentElement.style.background = color;
+      document.body.style.background = color;
+    };
+    apply();
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    mq.addEventListener('change', apply);
+    return () => mq.removeEventListener('change', apply);
+  }, [topKind]);
+
   const all = exiting ? [...stack, exiting] : stack;
 
   return (
