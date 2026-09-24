@@ -46,5 +46,5 @@ const SONGS = [
 export const PRESETS: Preset[] = [
   { title: COUNTRY_NOTE_TITLE, items: COUNTRIES, sep: ' ', forced: TARGET_COUNTRY },
   { title: '水果', items: FRUITS, sep: ' ' },
-  { title: '歌曲', items: SONGS, sep: '.' },
+  { title: '歌曲', items: SONGS, sep: ' ' },
 ];
