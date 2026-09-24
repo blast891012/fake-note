@@ -23,7 +23,8 @@ type Action =
   | { type: 'deleteFolder'; id: string }
   | { type: 'settings'; patch: Partial<Settings> }
   | { type: 'addTemplate'; template: ForceTemplate }
-  | { type: 'deleteTemplate'; id: string };
+  | { type: 'deleteTemplate'; id: string }
+  | { type: 'updateTemplate'; id: string; patch: Partial<Omit<ForceTemplate, 'id' | 'builtin'>> };
 
 interface State {
   loaded: boolean;
@@ -95,6 +96,13 @@ function reducer(state: State, action: Action): State {
         ...data,
         templates: [...data.templates, action.template],
         settings: { ...data.settings, activeTemplateId: action.template.id },
+      };
+      break;
+    case 'updateTemplate':
+      next = {
+        ...data,
+        templates: data.templates.map((t) => (t.id === action.id ? { ...t, ...action.patch } : t)),
+        settings: { ...data.settings, activeTemplateId: action.id },
       };
       break;
     case 'deleteTemplate':
@@ -203,6 +211,10 @@ export class Actions {
   }
   addTemplate(template: ForceTemplate) {
     this.dispatch({ type: 'addTemplate', template });
+  }
+  /** Updates a template in place and makes it the active one. */
+  updateTemplate(id: string, patch: Partial<Omit<ForceTemplate, 'id' | 'builtin'>>) {
+    this.dispatch({ type: 'updateTemplate', id, patch });
   }
   deleteTemplate(id: string) {
     this.dispatch({ type: 'deleteTemplate', id });

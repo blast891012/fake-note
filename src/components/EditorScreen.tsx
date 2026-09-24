@@ -7,7 +7,7 @@ import DrawingEditor from './DrawingEditor';
 import MagicPicker from './MagicPicker';
 import TemplateForm from './TemplateForm';
 import { Check, Checklist, Compose, Ellipsis, Folder, Lock, LockOpen, Markup, Paperclip, Pin, PinSlash, Plus, ShareIcon, Trash, Undo } from './Icons';
-import type { Block, DrawingBlock, LineBlock, Note, Stroke } from '../types';
+import type { Block, DrawingBlock, ForceTemplate, LineBlock, Note, Stroke } from '../types';
 import { uid } from '../lib/id';
 import { longDate } from '../lib/date';
 import { isNoteEmpty, lineBlocks, noteText, noteTitle } from '../lib/note';
@@ -473,11 +473,37 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
         continue;
       }
       const forced = match.item;
+      const blocks = templateBlocks({ title, items, forced, sep });
+
+      // Guard against duplicates: a template with this title whose note is still in the list.
+      const sameTitle = data.templates.filter((t) => t.title === title);
+      const existing = sameTitle
+        .map((t) => ({ t, n: findTemplateNote(data.notes, t) }))
+        .find((x): x is { t: ForceTemplate; n: Note } => !!x.n && x.n.id !== note.id);
+      if (existing) {
+        const choice = await overlay.dialog({
+          title: `“${title}” Already Exists`,
+          message: `A note named “${title}” is already in your list. Replace its content with this template?`,
+          buttons: [{ label: 'Replace' }, { label: 'Keep Both' }, { label: 'Cancel', style: 'cancel' }],
+        });
+        if (choice.index === 2) return;
+        if (choice.index === 0) {
+          // Keep the existing note (and its date); just swap in the new list.
+          actions.setBlocks(existing.n.id, blocks, false);
+          actions.updateTemplate(existing.t.id, { items, forced, sep, noteId: existing.n.id });
+          setTemplateForm(null);
+          overlay.toast(`“${title}” replaced`);
+          return;
+        }
+      }
+
       // Backdate the note 3–6 days so it looks like it was written earlier.
       const at = Date.now() - (3 + Math.random() * 3) * 86_400_000;
-      const blocks = templateBlocks({ title, items, forced, sep });
       const noteId = actions.createNote(note.folderId, blocks, at);
-      actions.addTemplate({ id: uid(), title, items, forced, sep, noteId, createdAt: Date.now() });
+      // A same-titled template whose note was deleted is reused, so the menu has no duplicates.
+      const orphan = existing ? undefined : sameTitle[0];
+      if (orphan) actions.updateTemplate(orphan.id, { items, forced, sep, noteId });
+      else actions.addTemplate({ id: uid(), title, items, forced, sep, noteId, createdAt: Date.now() });
       setTemplateForm(null);
       overlay.toast(`“${title}” created`);
       return;
