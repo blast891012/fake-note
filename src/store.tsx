@@ -1,10 +1,10 @@
 import { createContext, useContext, useEffect, useReducer, useRef, type ReactNode } from 'react';
 import { get, set } from 'idb-keyval';
-import { DEFAULT_FOLDER_ID, type AppData, type Block, type Folder, type Note, type Settings } from './types';
+import { DEFAULT_FOLDER_ID, type AppData, type Block, type Folder, type ForceTemplate, type Note, type Settings } from './types';
 import { seedData } from './lib/seed';
 import { uid } from './lib/id';
 import { COUNTRY_NOTE_TITLE } from './lib/countries';
-import { countryNoteBlocks } from './lib/magic';
+import { BUILTIN_TEMPLATE_ID, builtinTemplate, countryNoteBlocks, findTemplateNote } from './lib/magic';
 
 const STORAGE_KEY = 'fake-note:data';
 const DELETED_RETENTION = 30 * 86_400_000;
@@ -21,7 +21,9 @@ type Action =
   | { type: 'createFolder'; folder: Folder }
   | { type: 'renameFolder'; id: string; name: string }
   | { type: 'deleteFolder'; id: string }
-  | { type: 'settings'; patch: Partial<Settings> };
+  | { type: 'settings'; patch: Partial<Settings> }
+  | { type: 'addTemplate'; template: ForceTemplate }
+  | { type: 'deleteTemplate'; id: string };
 
 interface State {
   loaded: boolean;
@@ -88,6 +90,23 @@ function reducer(state: State, action: Action): State {
     case 'settings':
       next = { ...data, settings: { ...data.settings, ...action.patch } };
       break;
+    case 'addTemplate':
+      next = {
+        ...data,
+        templates: [...data.templates, action.template],
+        settings: { ...data.settings, activeTemplateId: action.template.id },
+      };
+      break;
+    case 'deleteTemplate':
+      next = {
+        ...data,
+        templates: data.templates.filter((t) => t.id !== action.id || t.builtin),
+        settings: {
+          ...data.settings,
+          activeTemplateId: data.settings.activeTemplateId === action.id ? BUILTIN_TEMPLATE_ID : data.settings.activeTemplateId,
+        },
+      };
+      break;
   }
   return { ...state, data: next };
 }
@@ -97,11 +116,21 @@ function normalize(raw: AppData | undefined): AppData {
   const folders = raw.folders.some((f) => f.id === DEFAULT_FOLDER_ID)
     ? raw.folders
     : [{ id: DEFAULT_FOLDER_ID, name: 'Notes', createdAt: 0 }, ...raw.folders];
+  const notes = fillCountryNote(raw.notes);
+  // Saves from before templates existed only have the built-in 「國家」 list.
+  let templates = raw.templates ?? [];
+  if (!templates.some((t) => t.builtin)) {
+    const builtin = builtinTemplate(null);
+    templates = [{ ...builtin, noteId: findTemplateNote(notes, builtin)?.id ?? null }, ...templates];
+  }
+  const settings = { ...seedData().settings, ...raw.settings };
+  if (!templates.some((t) => t.id === settings.activeTemplateId)) settings.activeTemplateId = BUILTIN_TEMPLATE_ID;
   return {
     ...raw,
-    notes: fillCountryNote(raw.notes),
+    notes,
+    templates,
     folders,
-    settings: { ...seedData().settings, ...raw.settings },
+    settings,
   };
 }
 
@@ -123,8 +152,9 @@ function fillCountryNote(notes: Note[]): Note[] {
 export class Actions {
   constructor(private dispatch: (a: Action) => void) {}
 
-  createNote(folderId: string, blocks?: Block[]): string {
-    const now = Date.now();
+  /** `at` backdates the note (created and edited time). */
+  createNote(folderId: string, blocks?: Block[], at?: number): string {
+    const now = at ?? Date.now();
     const note: Note = {
       id: uid(),
       folderId,
@@ -170,6 +200,12 @@ export class Actions {
   }
   deleteFolder(id: string) {
     this.dispatch({ type: 'deleteFolder', id });
+  }
+  addTemplate(template: ForceTemplate) {
+    this.dispatch({ type: 'addTemplate', template });
+  }
+  deleteTemplate(id: string) {
+    this.dispatch({ type: 'deleteTemplate', id });
   }
   settings(patch: Partial<Settings>) {
     this.dispatch({ type: 'settings', patch });

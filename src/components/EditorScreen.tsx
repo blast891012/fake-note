@@ -5,7 +5,8 @@ import { useOverlay } from './Overlay';
 import { BackButton, GlassButton, TopBar } from './Chrome';
 import DrawingEditor from './DrawingEditor';
 import MagicPicker from './MagicPicker';
-import { Check, Checklist, Compose, Ellipsis, Folder, Lock, LockOpen, Markup, Paperclip, Pin, PinSlash, ShareIcon, Trash, Undo } from './Icons';
+import TemplateForm from './TemplateForm';
+import { Check, Checklist, Compose, Ellipsis, Folder, Lock, LockOpen, Markup, Paperclip, Pin, PinSlash, Plus, ShareIcon, Trash, Undo } from './Icons';
 import type { Block, DrawingBlock, LineBlock, Note, Stroke } from '../types';
 import { uid } from '../lib/id';
 import { longDate } from '../lib/date';
@@ -14,7 +15,7 @@ import { drawingOriginY, exportDrawing, loadImageFile } from '../lib/drawing';
 import { hashPassword } from '../lib/crypto';
 import { useKeyboardInset } from '../lib/useKeyboardInset';
 import { handwrittenNumber } from '../lib/handwriting';
-import { countryNoteBlocks, findCountryNote } from '../lib/magic';
+import { BUILTIN_TEMPLATE_ID, findTemplateNote, templateBlocks } from '../lib/magic';
 
 const isLine = (b: Block): b is LineBlock => b.type === 'text' || b.type === 'check';
 const textBlock = (text = ''): Block => ({ id: uid(), type: 'text', text });
@@ -98,6 +99,10 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
   const fileInput = useRef<HTMLInputElement>(null);
   const [, setWidthTick] = useState(0);
   const [picker, setPicker] = useState(false);
+  const [templateForm, setTemplateForm] = useState(false);
+  const moreButton = useRef<HTMLButtonElement>(null);
+  const moreTimer = useRef<number>();
+  const moreLongPressed = useRef(false);
   // After the trick the note stays in view mode: nothing may grab focus (and raise the
   // keyboard) until this time, e.g. a tap that lands on the note after the keypad closes.
   const noFocusUntil = useRef(0);
@@ -383,9 +388,90 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
       if (hasContent) insertMedia([block], false);
       else commit([block, textBlock()]);
     }
-    // Silently move 日本 to position n in the 「國家」 note (edited date unchanged).
-    const countryNote = findCountryNote(data.notes);
-    if (countryNote && countryNote.id !== note.id) actions.setBlocks(countryNote.id, countryNoteBlocks(n), false);
+    // Silently move the forced item to position n in the active template's note
+    // (edited date unchanged). Numbers past the end of the list leave it alone.
+    const template =
+      data.templates.find((t) => t.id === data.settings.activeTemplateId) ??
+      data.templates.find((t) => t.id === BUILTIN_TEMPLATE_ID);
+    if (template && n <= template.items.length) {
+      const target = findTemplateNote(data.notes, template);
+      if (target && target.id !== note.id) actions.setBlocks(target.id, templateBlocks(template, n), false);
+    }
+  };
+
+  // ----- custom forcing templates (long-press the “…” button) -----
+
+  const startMorePress = () => {
+    moreLongPressed.current = false;
+    window.clearTimeout(moreTimer.current);
+    moreTimer.current = window.setTimeout(() => {
+      moreLongPressed.current = true;
+      navigator.vibrate?.(10);
+      if (moreButton.current) openTemplateMenu(moreButton.current);
+    }, 600);
+  };
+  const endMorePress = () => window.clearTimeout(moreTimer.current);
+
+  const openTemplateMenu = (anchor: HTMLElement) => {
+    (document.activeElement as HTMLElement | null)?.blur();
+    const active = data.settings.activeTemplateId;
+    const current = data.templates.find((t) => t.id === active);
+    overlay.menu(anchor, [
+      data.templates.map((t) => ({
+        label: t.title,
+        detail: `${t.items.length} items · ${t.forced}`,
+        checked: t.id === active,
+        onSelect: () => actions.settings({ activeTemplateId: t.id }),
+      })),
+      [
+        { label: 'New Template…', icon: <Plus size={20} />, onSelect: () => setTemplateForm(true) },
+        ...(current && !current.builtin
+          ? [
+              {
+                label: `Delete “${current.title}”`,
+                icon: <Trash size={20} />,
+                destructive: true,
+                onSelect: () => void deleteTemplate(current.id, current.title),
+              },
+            ]
+          : []),
+      ],
+    ]);
+  };
+
+  const deleteTemplate = async (id: string, title: string) => {
+    const r = await overlay.dialog({
+      title: `Delete “${title}”?`,
+      message: 'The template is removed from this menu. Its note stays in your list.',
+      buttons: [{ label: 'Cancel', style: 'cancel' }, { label: 'Delete', style: 'destructive' }],
+    });
+    if (r.index === 1) actions.deleteTemplate(id);
+  };
+
+  const finishTemplate = async (title: string, items: string[]) => {
+    let message = 'Enter the item to force. It must be one of the items in the list.';
+    for (;;) {
+      const r = await overlay.dialog({
+        title: 'Forced Word',
+        message,
+        fields: [{ placeholder: items[0] }],
+        buttons: [{ label: 'Cancel', style: 'cancel' }, { label: 'Done', requiresInput: true }],
+      });
+      if (r.index !== 1) return;
+      const forced = r.values[0].trim();
+      if (!items.includes(forced)) {
+        message = `“${forced}” isn’t in the list. Enter one of the ${items.length} items exactly as written.`;
+        continue;
+      }
+      // Backdate the note 3–6 days so it looks like it was written earlier.
+      const at = Date.now() - (3 + Math.random() * 3) * 86_400_000;
+      const blocks = templateBlocks({ title, items, forced });
+      const noteId = actions.createNote(note.folderId, blocks, at);
+      actions.addTemplate({ id: uid(), title, items, forced, noteId, createdAt: Date.now() });
+      setTemplateForm(false);
+      overlay.toast(`“${title}” created`);
+      return;
+    }
   };
 
   // ----- note-level actions -----
@@ -506,7 +592,23 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
               <button aria-label="Share" onMouseDown={(e) => e.preventDefault()} onClick={() => void share()}>
                 <ShareIcon size={24} />
               </button>
-              <button aria-label="More" onMouseDown={(e) => e.preventDefault()} onClick={openMore}>
+              <button
+                ref={moreButton}
+                aria-label="More"
+                onMouseDown={(e) => e.preventDefault()}
+                onPointerDown={startMorePress}
+                onPointerUp={endMorePress}
+                onPointerLeave={endMorePress}
+                onPointerCancel={endMorePress}
+                onContextMenu={(e) => e.preventDefault()}
+                onClick={(e) => {
+                  if (moreLongPressed.current) {
+                    moreLongPressed.current = false;
+                    return;
+                  }
+                  openMore(e);
+                }}
+              >
                 <Ellipsis size={24} />
               </button>
             </div>
@@ -626,6 +728,9 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
           e.target.value = '';
         }}
       />
+      {templateForm && (
+        <TemplateForm onCancel={() => setTemplateForm(false)} onNext={(title, items) => void finishTemplate(title, items)} />
+      )}
       {picker && <MagicPicker onDone={performMagic} onCancel={() => setPicker(false)} />}
       {drawing && (
         <DrawingEditor

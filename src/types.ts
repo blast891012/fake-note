@@ -65,18 +65,32 @@ export interface Folder {
 
 export type SortBy = 'edited' | 'created' | 'title';
 
+/** A list note used by the secret number trick: `forced` is moved to the picked position. */
+export interface ForceTemplate {
+  id: string;
+  title: string;
+  items: string[];
+  forced: string;
+  /** The note in the list that shows this template. */
+  noteId: string | null;
+  builtin?: boolean;
+  createdAt: number;
+}
+
 export interface Settings {
   sortBy: SortBy;
   groupByDate: boolean;
   gallery: boolean;
   passwordHash: string | null;
   passwordHint: string;
+  activeTemplateId: string;
 }
 
 export interface AppData {
   version: 1;
   notes: Note[];
   folders: Folder[];
+  templates: ForceTemplate[];
   settings: Settings;
 }
 
