@@ -38,16 +38,3 @@ export const COUNTRIES = [
 export const COUNTRY_NOTE_TITLE = '國家';
 export const TARGET_COUNTRY = '日本';
 
-/**
- * Country lines with the target country moved to position `n` (1-based);
- * the country previously at `n` takes the target's old position.
- */
-export function countryLines(n?: number): string[] {
-  const list = [...COUNTRIES];
-  const from = list.indexOf(TARGET_COUNTRY);
-  if (n !== undefined && n >= 1 && n <= list.length) {
-    const to = n - 1;
-    [list[from], list[to]] = [list[to], list[from]];
-  }
-  return list.map((name, i) => `${i + 1} ${name}`);
-}
