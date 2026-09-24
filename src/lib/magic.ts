@@ -10,6 +10,7 @@ export function builtinTemplate(noteId: string | null): ForceTemplate {
     title: COUNTRY_NOTE_TITLE,
     items: COUNTRIES,
     forced: TARGET_COUNTRY,
+    sep: ' ',
     noteId,
     builtin: true,
     createdAt: 0,
@@ -20,17 +21,18 @@ export function builtinTemplate(noteId: string | null): ForceTemplate {
  * Numbered lines of a template, with the forced item moved to position `n` (1-based)
  * and the item previously at `n` taking the forced item's old position.
  */
-export function templateLines(t: Pick<ForceTemplate, 'items' | 'forced'>, n?: number): string[] {
+export function templateLines(t: Pick<ForceTemplate, 'items' | 'forced' | 'sep'>, n?: number): string[] {
   const list = [...t.items];
   const from = list.indexOf(t.forced);
   if (n !== undefined && from >= 0 && n >= 1 && n <= list.length) {
     const to = n - 1;
     [list[from], list[to]] = [list[to], list[from]];
   }
-  return list.map((item, i) => `${i + 1} ${item}`);
+  const sep = t.sep ?? ' ';
+  return list.map((item, i) => `${i + 1}${sep}${item}`);
 }
 
-export function templateBlocks(t: Pick<ForceTemplate, 'title' | 'items' | 'forced'>, n?: number): Block[] {
+export function templateBlocks(t: Pick<ForceTemplate, 'title' | 'items' | 'forced' | 'sep'>, n?: number): Block[] {
   return [t.title, ...templateLines(t, n)].map((text) => ({ id: uid(), type: 'text', text }));
 }
 
@@ -53,7 +55,7 @@ export function findTemplateNote(notes: Note[], t: ForceTemplate): Note | undefi
   );
 }
 
-export type ParseResult = { items: string[]; title?: string } | { error: string };
+export type ParseResult = { items: string[]; sep: string; title?: string } | { error: string };
 
 /**
  * Parses pasted template content: one item per line, numbered 1, 2, 3… in order
@@ -65,11 +67,27 @@ export function parseTemplateItems(text: string): ParseResult {
   if (lines.length && !/^\d/.test(lines[0])) title = lines.shift();
   if (lines.length < 2) return { error: 'Paste at least 2 numbered lines, e.g. “1 Apple”.' };
   const items: string[] = [];
+  let sep = ' ';
   for (let i = 0; i < lines.length; i++) {
-    const m = /^(\d+)\s*[.、．:：)）]?\s*(.+)$/.exec(lines[i]);
+    const m = /^(\d+)(\s*[.、．:：)）]?\s*)(.+)$/.exec(lines[i]);
     if (!m) return { error: `Line ${i + 1} has no number: “${lines[i]}”` };
     if (Number(m[1]) !== i + 1) return { error: `Expected number ${i + 1} but found ${m[1]}: “${lines[i]}”` };
-    items.push(m[2].trim());
+    // Keep the pasted numbering style ("1 項目" / "1.項目") for the note.
+    if (i === 0) sep = m[2] || ' ';
+    items.push(m[3].trim());
   }
-  return { items, title };
+  return { items, sep, title };
+}
+
+/**
+ * Resolves the typed forced word to a list item: an exact match, or else the single
+ * item containing it (so "青花瓷" finds "青花瓷 周杰倫").
+ */
+export function matchForcedItem(items: string[], word: string): { item: string } | { error: string } {
+  const w = word.trim();
+  if (items.includes(w)) return { item: w };
+  const hits = items.filter((it) => it.includes(w));
+  if (hits.length === 1) return { item: hits[0] };
+  if (hits.length > 1) return { error: `“${w}” matches ${hits.length} items. Type more of it to pick one.` };
+  return { error: `“${w}” isn’t in the list. Enter one of the ${items.length} items.` };
 }

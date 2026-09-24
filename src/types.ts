@@ -71,6 +71,8 @@ export interface ForceTemplate {
   title: string;
   items: string[];
   forced: string;
+  /** Text between the number and the item, e.g. ' ' for "1 阿富汗" or '.' for "1.青花瓷". */
+  sep?: string;
   /** The note in the list that shows this template. */
   noteId: string | null;
   builtin?: boolean;

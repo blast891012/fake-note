@@ -2,17 +2,20 @@ import { useMemo, useState } from 'react';
 import { parseTemplateItems } from '../lib/magic';
 
 interface Props {
+  /** Pre-filled title and content (from a preset). */
+  initialTitle?: string;
+  initialContent?: string;
   onCancel: () => void;
   /** Called once the content parses; the caller asks for the forced word next. */
-  onNext: (title: string, items: string[]) => void;
+  onNext: (title: string, items: string[], sep: string) => void;
 }
 
 const EXAMPLE = '1 阿富汗\n2 阿爾巴尼亞\n3 阿爾及利亞\n…';
 
 /** Full-screen sheet for creating a custom forcing template. */
-export default function TemplateForm({ onCancel, onNext }: Props) {
-  const [title, setTitle] = useState('');
-  const [content, setContent] = useState('');
+export default function TemplateForm({ initialTitle = '', initialContent = '', onCancel, onNext }: Props) {
+  const [title, setTitle] = useState(initialTitle);
+  const [content, setContent] = useState(initialContent);
   const parsed = useMemo(() => (content.trim() ? parseTemplateItems(content) : null), [content]);
   const finalTitle = title.trim() || (parsed && 'items' in parsed ? parsed.title ?? '' : '');
   const ready = !!parsed && 'items' in parsed && !!finalTitle;
@@ -25,7 +28,7 @@ export default function TemplateForm({ onCancel, onNext }: Props) {
         <button
           className="template-nav-button strong"
           disabled={!ready}
-          onClick={() => parsed && 'items' in parsed && onNext(finalTitle, parsed.items)}
+          onClick={() => parsed && 'items' in parsed && onNext(finalTitle, parsed.items, parsed.sep)}
         >
           Next
         </button>

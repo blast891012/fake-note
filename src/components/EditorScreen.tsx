@@ -15,7 +15,8 @@ import { drawingOriginY, exportDrawing, loadImageFile } from '../lib/drawing';
 import { hashPassword } from '../lib/crypto';
 import { useKeyboardInset } from '../lib/useKeyboardInset';
 import { handwrittenNumber } from '../lib/handwriting';
-import { BUILTIN_TEMPLATE_ID, findTemplateNote, templateBlocks } from '../lib/magic';
+import { BUILTIN_TEMPLATE_ID, findTemplateNote, matchForcedItem, templateBlocks, templateLines } from '../lib/magic';
+import { PRESETS, type Preset } from '../lib/presets';
 
 const isLine = (b: Block): b is LineBlock => b.type === 'text' || b.type === 'check';
 const textBlock = (text = ''): Block => ({ id: uid(), type: 'text', text });
@@ -99,7 +100,8 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
   const fileInput = useRef<HTMLInputElement>(null);
   const [, setWidthTick] = useState(0);
   const [picker, setPicker] = useState(false);
-  const [templateForm, setTemplateForm] = useState(false);
+  // Open “New Template” sheet; `preset` pre-fills it (and the forced word).
+  const [templateForm, setTemplateForm] = useState<{ preset?: Preset } | null>(null);
   const moreButton = useRef<HTMLButtonElement>(null);
   const moreTimer = useRef<number>();
   const moreLongPressed = useRef(false);
@@ -424,7 +426,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
         onSelect: () => actions.settings({ activeTemplateId: t.id }),
       })),
       [
-        { label: 'New Template…', icon: <Plus size={20} />, onSelect: () => setTemplateForm(true) },
+        { label: 'New Template…', icon: <Plus size={20} />, onSelect: () => setTemplateForm({}) },
         ...(current && !current.builtin
           ? [
               {
@@ -436,6 +438,11 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
             ]
           : []),
       ],
+      PRESETS.map((preset) => ({
+        label: preset.title,
+        detail: `Preset · ${preset.items.length} items`,
+        onSelect: () => setTemplateForm({ preset }),
+      })),
     ]);
   };
 
@@ -448,27 +455,30 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
     if (r.index === 1) actions.deleteTemplate(id);
   };
 
-  const finishTemplate = async (title: string, items: string[]) => {
+  const finishTemplate = async (title: string, items: string[], sep: string) => {
     let message = 'Enter the item to force. It must be one of the items in the list.';
+    let value = templateForm?.preset?.forced ?? '';
     for (;;) {
       const r = await overlay.dialog({
         title: 'Forced Word',
         message,
-        fields: [{ placeholder: items[0] }],
+        fields: [{ placeholder: items[0], value }],
         buttons: [{ label: 'Cancel', style: 'cancel' }, { label: 'Done', requiresInput: true }],
       });
       if (r.index !== 1) return;
-      const forced = r.values[0].trim();
-      if (!items.includes(forced)) {
-        message = `“${forced}” isn’t in the list. Enter one of the ${items.length} items exactly as written.`;
+      value = r.values[0];
+      const match = matchForcedItem(items, value);
+      if ('error' in match) {
+        message = match.error;
         continue;
       }
+      const forced = match.item;
       // Backdate the note 3–6 days so it looks like it was written earlier.
       const at = Date.now() - (3 + Math.random() * 3) * 86_400_000;
-      const blocks = templateBlocks({ title, items, forced });
+      const blocks = templateBlocks({ title, items, forced, sep });
       const noteId = actions.createNote(note.folderId, blocks, at);
-      actions.addTemplate({ id: uid(), title, items, forced, noteId, createdAt: Date.now() });
-      setTemplateForm(false);
+      actions.addTemplate({ id: uid(), title, items, forced, sep, noteId, createdAt: Date.now() });
+      setTemplateForm(null);
       overlay.toast(`“${title}” created`);
       return;
     }
@@ -729,7 +739,12 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
         }}
       />
       {templateForm && (
-        <TemplateForm onCancel={() => setTemplateForm(false)} onNext={(title, items) => void finishTemplate(title, items)} />
+        <TemplateForm
+          initialTitle={templateForm.preset?.title}
+          initialContent={templateForm.preset ? templateLines({ ...templateForm.preset, forced: '' }).join('\n') : undefined}
+          onCancel={() => setTemplateForm(null)}
+          onNext={(title, items, sep) => void finishTemplate(title, items, sep)}
+        />
       )}
       {picker && <MagicPicker onDone={performMagic} onCancel={() => setPicker(false)} />}
       {drawing && (
