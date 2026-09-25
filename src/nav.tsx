@@ -1,4 +1,5 @@
-import { createContext, useContext } from 'react';
+import { createContext, useContext, type MutableRefObject } from 'react';
+import type { PendingTrick } from './lib/magic';
 
 export type Route =
   | { kind: 'folders' }
@@ -13,6 +14,8 @@ export interface Nav {
   /** Locked notes are viewable while this is true (like iOS, one unlock covers all). */
   unlocked: boolean;
   setUnlocked: (v: boolean) => void;
+  /** Secret number trick waiting for the forced note to be opened (in memory only). */
+  pendingTrick: MutableRefObject<PendingTrick | null>;
 }
 
 export const NavContext = createContext<Nav | null>(null);

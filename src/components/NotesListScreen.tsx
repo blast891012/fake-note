@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '../store';
 import { useNav } from '../nav';
 import { useOverlay, type MenuItem } from './Overlay';
@@ -9,6 +9,7 @@ import { Compose, Ellipsis, Folder, Gallery, ListIcon, Lock, LockOpen, Pin, PinS
 import { DELETED_FOLDER_ID, DEFAULT_FOLDER_ID, type Note, type SortBy } from '../types';
 import { dateGroup, rowDate } from '../lib/date';
 import { matchesQuery, noteThumbnail, notePreview, noteTitle } from '../lib/note';
+import type { SwipeDir } from '../lib/magic';
 
 const SORT_LABELS: Record<SortBy, string> = { edited: 'Date Edited', created: 'Date Created', title: 'Title' };
 
@@ -27,6 +28,59 @@ export default function NotesListScreen({ folderId }: { folderId: string }) {
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const { settings } = data;
+  const pageRef = useRef<HTMLDivElement>(null);
+
+  // Secret number trick: while a trick is pending, remember the direction of the first
+  // swipe on this list. Listeners are passive and never block anything, so scrolling,
+  // swipe actions and taps behave exactly as usual.
+  const { pendingTrick } = nav;
+  useEffect(() => {
+    const el = pageRef.current;
+    if (!el) return;
+    const THRESHOLD = 30;
+    let start: { x: number; y: number } | null = null;
+    const begin = (x: number, y: number) => {
+      const t = pendingTrick.current;
+      // Swipes from the left edge are the back gesture, not a choice.
+      start = t && !t.dir && x > 24 ? { x, y } : null;
+    };
+    const move = (x: number, y: number) => {
+      if (!start) return;
+      const dx = x - start.x;
+      const dy = y - start.y;
+      if (Math.hypot(dx, dy) < THRESHOLD) return;
+      const t = pendingTrick.current;
+      if (t && !t.dir) {
+        const dir: SwipeDir = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'down' : 'up';
+        t.dir = dir;
+      }
+      start = null;
+    };
+    const end = () => {
+      start = null;
+    };
+    const onTouchStart = (e: TouchEvent) => begin(e.touches[0].clientX, e.touches[0].clientY);
+    const onTouchMove = (e: TouchEvent) => move(e.touches[0].clientX, e.touches[0].clientY);
+    const onMouseDown = (e: MouseEvent) => e.button === 0 && begin(e.clientX, e.clientY);
+    const onMouseMove = (e: MouseEvent) => e.buttons === 1 && move(e.clientX, e.clientY);
+    const opts = { capture: true, passive: true } as const;
+    el.addEventListener('touchstart', onTouchStart, opts);
+    el.addEventListener('touchmove', onTouchMove, opts);
+    el.addEventListener('touchend', end, opts);
+    el.addEventListener('touchcancel', end, opts);
+    el.addEventListener('mousedown', onMouseDown, opts);
+    el.addEventListener('mousemove', onMouseMove, opts);
+    el.addEventListener('mouseup', end, opts);
+    return () => {
+      el.removeEventListener('touchstart', onTouchStart, opts);
+      el.removeEventListener('touchmove', onTouchMove, opts);
+      el.removeEventListener('touchend', end, opts);
+      el.removeEventListener('touchcancel', end, opts);
+      el.removeEventListener('mousedown', onMouseDown, opts);
+      el.removeEventListener('mousemove', onMouseMove, opts);
+      el.removeEventListener('mouseup', end, opts);
+    };
+  }, [pendingTrick]);
   const isDeleted = folderId === DELETED_FOLDER_ID;
   const folder = data.folders.find((f) => f.id === folderId);
   const title = isDeleted ? 'Recently Deleted' : folder?.name ?? 'Notes';
@@ -243,7 +297,7 @@ export default function NotesListScreen({ folderId }: { folderId: string }) {
   const selIds = [...selected];
 
   return (
-    <div className="page list-page">
+    <div className="page list-page" ref={pageRef}>
       <TopBar
         left={<BackButton onClick={nav.pop} />}
         center={title}
