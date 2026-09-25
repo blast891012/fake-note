@@ -1,4 +1,4 @@
-import type { Block, ForceTemplate, Note } from '../types';
+import type { AppData, Block, ForceTemplate, Note } from '../types';
 import { uid } from './id';
 import { COUNTRIES, COUNTRY_NOTE_TITLE, TARGET_COUNTRY } from './countries';
 
@@ -90,4 +90,39 @@ export function matchForcedItem(items: string[], word: string): { item: string }
   if (hits.length === 1) return { item: hits[0] };
   if (hits.length > 1) return { error: `“${w}” matches ${hits.length} items. Type more of it to pick one.` };
   return { error: `“${w}” isn’t in the list. Enter one of the ${items.length} items.` };
+}
+
+export type SwipeDir = 'up' | 'down' | 'left' | 'right';
+
+/** Two picked digits waiting for the forced note to be opened; `dir` is the first swipe on the list. */
+export interface PendingTrick {
+  a: number;
+  b: number;
+  dir: SwipeDir | null;
+}
+
+/**
+ * Position to force: no swipe → the two-digit number (ab); up → a + b; left → |a − b|;
+ * down → a × b; right → larger ÷ smaller (whole quotient).
+ */
+export function trickPosition({ a, b, dir }: PendingTrick): number {
+  switch (dir) {
+    case 'up':
+      return a + b;
+    case 'left':
+      return Math.abs(a - b);
+    case 'down':
+      return a * b;
+    case 'right':
+      return Math.floor(Math.max(a, b) / Math.min(a, b));
+    default:
+      return a * 10 + b;
+  }
+}
+
+export function activeTemplate(data: AppData): ForceTemplate | undefined {
+  return (
+    data.templates.find((t) => t.id === data.settings.activeTemplateId) ??
+    data.templates.find((t) => t.id === BUILTIN_TEMPLATE_ID)
+  );
 }

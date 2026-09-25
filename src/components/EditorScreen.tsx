@@ -15,7 +15,7 @@ import { drawingOriginY, exportDrawing, loadImageFile } from '../lib/drawing';
 import { hashPassword } from '../lib/crypto';
 import { useKeyboardInset } from '../lib/useKeyboardInset';
 import { handwrittenNumber } from '../lib/handwriting';
-import { BUILTIN_TEMPLATE_ID, findTemplateNote, matchForcedItem, templateBlocks, templateLines } from '../lib/magic';
+import { findTemplateNote, matchForcedItem, templateBlocks, templateLines } from '../lib/magic';
 import { PRESETS, type Preset } from '../lib/presets';
 
 const isLine = (b: Block): b is LineBlock => b.type === 'text' || b.type === 'check';
@@ -390,15 +390,9 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
       if (hasContent) insertMedia([block], false);
       else commit([block, textBlock()]);
     }
-    // Silently move the forced item to position n in the active template's note
-    // (edited date unchanged). Numbers past the end of the list leave it alone.
-    const template =
-      data.templates.find((t) => t.id === data.settings.activeTemplateId) ??
-      data.templates.find((t) => t.id === BUILTIN_TEMPLATE_ID);
-    if (template && n <= template.items.length) {
-      const target = findTemplateNote(data.notes, template);
-      if (target && target.id !== note.id) actions.setBlocks(target.id, templateBlocks(template, n), false);
-    }
+    // The forced note is changed later, when it is opened from the list; the first swipe
+    // on the list before that picks the arithmetic (see NotesListScreen / App).
+    nav.pendingTrick.current = { a: Math.floor(n / 10), b: n % 10, dir: null };
   };
 
   // ----- custom forcing templates (long-press the “…” button) -----

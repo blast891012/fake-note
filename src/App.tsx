@@ -4,6 +4,7 @@ import { DEFAULT_FOLDER_ID } from './types';
 import { NavContext, isStandalone, type Nav, type Route } from './nav';
 import { uid } from './lib/id';
 import { isNoteEmpty } from './lib/note';
+import { activeTemplate, findTemplateNote, templateBlocks, trickPosition, type PendingTrick } from './lib/magic';
 import FoldersScreen from './components/FoldersScreen';
 import NotesListScreen from './components/NotesListScreen';
 import EditorScreen from './components/EditorScreen';
@@ -24,6 +25,7 @@ export default function App() {
   ]);
   const [exiting, setExiting] = useState<Entry | null>(null);
   const [unlocked, setUnlocked] = useState(false);
+  const pendingTrick = useRef<PendingTrick | null>(null);
   const stackRef = useRef(stack);
   stackRef.current = stack;
   const dataRef = useRef(data);
@@ -64,9 +66,28 @@ export default function App() {
     return () => window.removeEventListener('popstate', onPop);
   }, [doPop]);
 
+  // Opening the forced note completes a pending trick: work out the position from the
+  // swipe (if any) and silently rewrite the note before it appears (edited date unchanged).
+  const applyTrick = useCallback(
+    (noteId: string) => {
+      const trick = pendingTrick.current;
+      if (!trick) return;
+      const template = activeTemplate(dataRef.current);
+      if (!template) return;
+      const target = findTemplateNote(dataRef.current.notes, template);
+      if (!target || target.id !== noteId) return;
+      pendingTrick.current = null;
+      const n = trickPosition(trick);
+      // 0 (equal digits subtracted) or past the end of the list: leave it alone.
+      if (n >= 1 && n <= template.items.length) actions.setBlocks(target.id, templateBlocks(template, n), false);
+    },
+    [actions],
+  );
+
   const nav = useMemo<Nav>(
     () => ({
       push: (route) => {
+        if (route.kind === 'note') applyTrick(route.noteId);
         const next = [...stackRef.current, entry(route)];
         history.pushState({ d: next.length }, '');
         stackRef.current = next;
@@ -85,8 +106,9 @@ export default function App() {
       },
       unlocked,
       setUnlocked,
+      pendingTrick,
     }),
-    [cleanup, doPop, unlocked],
+    [applyTrick, cleanup, doPop, unlocked],
   );
 
   // Interactive edge-swipe back (only needed when running as a home-screen app).
