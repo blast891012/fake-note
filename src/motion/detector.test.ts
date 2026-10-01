@@ -79,6 +79,24 @@ for (const [name, got, want] of checks) {
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${name} → ${JSON.stringify(got)} (want ${JSON.stringify(want)})`);
 }
 
+// A shaky (hand-held) phone: with the noise floor set, shake alone triggers nothing and a
+// push still reads correctly.
+{
+  const shaky = (n: number, t0: number) => Array.from({ length: n }, (_, i) => ({
+    t: t0 + i / 60, ax: (Math.random() * 2 - 1) * 0.45, ay: (Math.random() * 2 - 1) * 0.45, az: (Math.random() * 2 - 1) * 0.45, gz: 9.8,
+  }));
+  const d = new MoveDetector({ noiseFloor: 0.45 });
+  const got: (number | null)[] = [];
+  const pushS = push(0, 1).map((smp, i) => ({ ...smp, t: 5 + i / 60, ax: smp.ax + (Math.random() * 2 - 1) * 0.45, ay: smp.ay + (Math.random() * 2 - 1) * 0.45, gz: 9.8 }));
+  for (const smp of [...shaky(300, 0), ...pushS, ...shaky(120, 6)]) {
+    const ev = d.push(smp);
+    if (ev) got.push(gestureCell(ev, cal));
+  }
+  const ok = JSON.stringify(got) === '[2]';
+  if (!ok) failed++;
+  console.log(`${ok ? 'ok  ' : 'FAIL'} shaky phone: shake + push forward → ${JSON.stringify(got)} (want [2])`);
+}
+
 // Pure noise must not trigger.
 const quiet = new MoveDetector();
 let noiseHits = 0;
