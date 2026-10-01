@@ -3,7 +3,7 @@ import {
   DEFAULT_CALIBRATIONS,
   MoveDetector,
   facingFromGravityZ,
-  cellFor,
+  gestureCell,
   tableAngle,
   toTable,
   type Calibration,
@@ -27,6 +27,8 @@ const thresholdValue = $('thresholdValue');
 const requireFlat = $<HTMLInputElement>('requireFlat');
 const trace = $<HTMLCanvasElement>('trace');
 const facingSelect = $<HTMLSelectElement>('facingMode');
+const digitSelect = $<HTMLSelectElement>('digitCount');
+const numberEl = $('number');
 
 // v2 keeps one calibration per facing (the v1 value was measured screen-up only).
 const CAL_KEY = 'motion-test:calibration:v2';
@@ -60,7 +62,11 @@ const detector = new MoveDetector({ threshold: load(OPT_KEY, 0.8) });
 let mode: Mode = 'off';
 let purpose: Purpose = 'detect';
 let stillSince: number | null = null;
-let result = 5;
+/** Digits read so far (two-digit mode reads two gestures in a row). */
+let digits: number[] = [];
+const DIGITS_KEY = 'motion-test:digits';
+let digitCount: 1 | 2 = load<1 | 2>(DIGITS_KEY, 2);
+const lastDigit = () => digits[digits.length - 1] ?? null;
 let wakeLock: { release: () => Promise<void> } | null = null;
 
 // ----- UI -----
@@ -73,16 +79,18 @@ for (let i = 1; i <= 9; i++) {
 }
 
 function render() {
-  [...gridEl.children].forEach((c, i) => c.classList.toggle('on', i + 1 === result));
+  [...gridEl.children].forEach((c, i) => c.classList.toggle('on', i + 1 === lastDigit()));
+  numberEl.textContent = digitCount === 2 ? `${digits[0] ?? '_'} ${digits[1] ?? '_'}` : `${digits[0] ?? '_'}`;
+  digitSelect.value = String(digitCount);
   const label: Record<Mode, string> = {
     off: '尚未啟動',
     settling: requireFlat.checked ? '請把手機平放在桌上，保持靜止…' : '準備中…',
     armed:
       purpose === 'detect'
-        ? `已待命（${FACING_LABEL[facing]}）：推動手機一格`
+        ? `已待命（${FACING_LABEL[facing]}）：${digitCount === 2 ? (digits.length ? '第二個數字' : '第一個數字') : '推一格或上下移動'}`
         : `校正${FACING_LABEL[facing]}：往 ${purpose === 'cal2' ? '2' : '6'} 推一格`,
     capturing: '偵測中…',
-    done: `結果：${result}`,
+    done: `結果：${digits.join('')}`,
   };
   statusEl.textContent = label[mode];
   statusEl.dataset.mode = mode;
@@ -107,6 +115,12 @@ threshold.addEventListener('input', () => {
   render();
 });
 requireFlat.addEventListener('change', render);
+digitSelect.addEventListener('change', () => {
+  digitCount = digitSelect.value === '1' ? 1 : 2;
+  save(DIGITS_KEY, digitCount);
+  if (mode !== 'off') arm('detect');
+  else render();
+});
 facingSelect.addEventListener('change', () => {
   facingMode = facingSelect.value as FacingMode;
   save(FACING_KEY, facingMode);
@@ -153,7 +167,7 @@ function arm(p: Purpose) {
   mode = 'settling';
   stillSince = null;
   detector.reset();
-  if (p === 'detect') result = 5;
+  if (p === 'detect') digits = [];
   render();
 }
 
@@ -204,7 +218,7 @@ function onMotion(e: DeviceMotionEvent) {
   }
 
   if (mode !== 'armed' && mode !== 'capturing') return;
-  const ev = detector.push({ t, ax, ay, az });
+  const ev = detector.push({ t, ax, ay, az, gz: g?.z ?? gravity.z });
   if (detector.capturing && mode !== 'capturing') {
     mode = 'capturing';
     render();
@@ -230,10 +244,22 @@ function finish(ev: MoveEvent) {
     arm('detect');
     return;
   }
-  result = cellFor(ev.peakV, cal());
-  mode = 'done';
   showEvent(ev);
-  addLog(`結果 ${result}・${FACING_LABEL[facing]}（角度 ${tableAngle(ev.peakV, cal()).toFixed(0)}°，速度 ${(ev.peakSpeed * 100).toFixed(0)} cm/s）`);
+  const cell = gestureCell(ev, cal());
+  if (cell === null) {
+    // Tilted: the phone was picked up or flipped, not pushed. Ignore it.
+    addLog(`手機傾斜，忽略這次動作（最小平放度 ${ev.minFlatness.toFixed(1)}）`);
+    mode = 'armed';
+    render();
+    return;
+  }
+  digits.push(cell);
+  const how = cell === 5 ? '上下移動' : `角度 ${tableAngle(ev.peakV, cal()).toFixed(0)}°`;
+  addLog(`第 ${digits.length} 個數字 ${cell}・${FACING_LABEL[facing]}（${how}）`);
+  if (digits.length >= digitCount) {
+    mode = 'done'; // locked: flipping the phone to look won't change it
+    addLog(`結果 ${digits.join('')}`);
+  } else mode = 'armed';
   render();
 }
 
@@ -242,7 +268,8 @@ function showEvent(ev: MoveEvent) {
   lastEl.textContent =
     `擺法 ${FACING_LABEL[facing]}　方向角度 ${tableAngle(ev.peakV, cal()).toFixed(0)}°（0° = 往 6，90° = 往 2）\n` +
     `往右 ${tv.x.toFixed(3)}  往前 ${tv.y.toFixed(3)} m/s\n` +
-    `最大速度 ${(ev.peakSpeed * 100).toFixed(1)} cm/s　最大加速度 ${ev.peakAccel.toFixed(2)} m/s²\n` +
+    `水平速度 ${(ev.peakSpeed * 100).toFixed(1)} cm/s　上下速度 ${(ev.peakVerticalSpeed * 100).toFixed(1)} cm/s\n` +
+    `最大加速度 ${ev.peakAccel.toFixed(2)} m/s²　最小平放度 ${ev.minFlatness.toFixed(1)}（約 9.8 = 平放）\n` +
     `時間 ${(ev.duration * 1000).toFixed(0)} ms　推算距離 約 ${(ev.distance * 100).toFixed(0)} cm（僅供參考）`;
   drawTrace(ev);
 }

@@ -1,5 +1,5 @@
 // Quick self-check: node --experimental-strip-types src/motion/detector.test.ts
-import { DEFAULT_CALIBRATIONS, FACE_DOWN_TOP_AWAY, MoveDetector, cellFor, type Sample } from './detector.ts';
+import { DEFAULT_CALIBRATIONS, FACE_DOWN_TOP_AWAY, MoveDetector, cellFor, gestureCell, type MoveEvent, type Sample } from './detector.ts';
 
 /** A 0.35 s push along (dx, dy) in device axes: accelerate, then decelerate, at 60 Hz. */
 function push(dx: number, dy: number, peak = 2.5, noise = 0.05): Sample[] {
@@ -49,6 +49,34 @@ for (const [name, devUp, devDown, want] of pairs) {
   const ok = a === want && b === want;
   if (!ok) failed++;
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: screen-up ${a}, screen-down ${b} (want ${want}; screen-down with the screen-up calibration would read ${wrongSide})`);
+}
+
+// Gestures: lift-and-set-down → 5; a tilted gesture (picked up to look) → ignored;
+// two gestures in a row → two digits.
+function gesture(dx: number, dy: number, dz: number, gz = 9.8, t0 = 0): Sample[] {
+  return push(dx, dy).map((s, i) => ({ ...s, t: t0 + s.t, az: s.az + dz * (i / 60 < 0.35 ? Math.sin((i / 60 / 0.35) * 2 * Math.PI) * 2.5 : 0), gz }));
+}
+const cal = FACE_DOWN_TOP_AWAY;
+function run(samples: Sample[]): (number | null)[] {
+  const d = new MoveDetector();
+  const out: (number | null)[] = [];
+  for (const smp of samples) {
+    const ev: MoveEvent | null = d.push(smp);
+    if (ev) out.push(gestureCell(ev, cal));
+  }
+  return out;
+}
+const checks: [string, (number | null)[], (number | null)[]][] = [
+  ['lift and set down', run(gesture(0, 0, 1)), [5]],
+  ['lift with a little drift', run(gesture(0.2, 0.1, 1)), [5]],
+  ['push forward stays a push', run(gesture(0, 1, 0.1)), [2]],
+  ['picked up / tilted', run(gesture(0, 1, 0.5, 3)), [null]],
+  ['two digits: 3 then 5', run([...gesture(-s, s, 0), ...gesture(0, 0, 1, 9.8, 1)]), [3, 5]],
+];
+for (const [name, got, want] of checks) {
+  const ok = JSON.stringify(got) === JSON.stringify(want);
+  if (!ok) failed++;
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${name} → ${JSON.stringify(got)} (want ${JSON.stringify(want)})`);
 }
 
 // Pure noise must not trigger.

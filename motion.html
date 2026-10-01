@@ -12,6 +12,7 @@
       <h1>移動偵測測試</h1>
       <div class="status" id="status">尚未啟動</div>
 
+      <div class="number" id="number"></div>
       <div class="grid" id="grid"></div>
 
       <div class="buttons">
@@ -24,8 +25,9 @@
         <ol>
           <li>按「開始」，在 iPhone 跳出的視窗按允許。</li>
           <li>按「待命」，把手機<b>頂端朝外</b>平放在桌上（螢幕朝上或背面朝上都可以，會自動判斷），保持靜止約 1 秒。</li>
-          <li>從 5 的位置把手機<b>乾脆地推一格</b>到 1–9 任一格，推動時不要轉動手機。</li>
-          <li>翻過來看結果。結果會鎖定，翻面不會改變它。</li>
+          <li>每個數字做一個動作：<b>往 1–4、6–9 的方向乾脆地推一格</b>；<b>5 = 原地拿起一點再放下</b>。推動時不要轉動手機。</li>
+          <li>兩位數模式：做完第一個動作後停一下，再做第二個（例如往右上推、再原地上下 = 35）。不用推回中間。</li>
+          <li>翻過來看結果。數字讀完就會鎖定，翻面不會改變它；中途把手機拿起來傾斜的動作會被忽略。</li>
         </ol>
       </section>
 
@@ -55,6 +57,12 @@
         </label>
         <p class="hint">數字越小越敏感。常誤判或手放上去就觸發 → 調高；推了沒反應 → 調低。</p>
         <label class="check"><input id="requireFlat" type="checkbox" checked /> 必須平放靜止才進入待命</label>
+        <label class="select">數字位數
+          <select id="digitCount">
+            <option value="2">兩位數（兩個動作）</option>
+            <option value="1">一位數（一個動作）</option>
+          </select>
+        </label>
       </section>
 
       <section class="card">
