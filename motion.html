@@ -23,7 +23,7 @@
         <h2>使用方式</h2>
         <ol>
           <li>按「開始」，在 iPhone 跳出的視窗按允許。</li>
-          <li>按「待命」，把手機<b>背面朝上、頂端朝外</b>平放在桌上，保持靜止約 1 秒。</li>
+          <li>按「待命」，把手機<b>頂端朝外</b>平放在桌上（螢幕朝上或背面朝上都可以，會自動判斷），保持靜止約 1 秒。</li>
           <li>從 5 的位置把手機<b>乾脆地推一格</b>到 1–9 任一格，推動時不要轉動手機。</li>
           <li>翻過來看結果。結果會鎖定，翻面不會改變它。</li>
         </ol>
@@ -31,7 +31,14 @@
 
       <section class="card">
         <h2>校正</h2>
-        <p class="hint">已內建你的 iPhone 的校正值，平常不用再做。換手機或換擺法時才需要：按下後跟上面一樣平放、靜止，再推一格。</p>
+        <p class="hint">已內建你的 iPhone 的校正值（螢幕朝上與背面朝上各一組），平常不用再做。換手機時才需要：用你要校正的那一面平放、靜止，再推一格；只會更新那一面的校正。</p>
+        <label class="select">擺法
+          <select id="facingMode">
+            <option value="auto">自動判斷</option>
+            <option value="up">固定：螢幕朝上</option>
+            <option value="down">固定：背面朝上</option>
+          </select>
+        </label>
         <div class="buttons">
           <button id="cal2">校正：往 2 推</button>
           <button id="cal6">校正：往 6 推</button>

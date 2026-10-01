@@ -1,5 +1,5 @@
 // Quick self-check: node --experimental-strip-types src/motion/detector.test.ts
-import { FACE_DOWN_TOP_AWAY, MoveDetector, cellFor, type Sample } from './detector.ts';
+import { DEFAULT_CALIBRATIONS, FACE_DOWN_TOP_AWAY, MoveDetector, cellFor, type Sample } from './detector.ts';
 
 /** A 0.35 s push along (dx, dy) in device axes: accelerate, then decelerate, at 60 Hz. */
 function push(dx: number, dy: number, peak = 2.5, noise = 0.05): Sample[] {
@@ -32,6 +32,25 @@ for (const [dx, dy, want] of cases) {
   if (!ok) failed++;
   console.log(`${ok ? 'ok  ' : 'FAIL'} push (${dx.toFixed(2)}, ${dy.toFixed(2)}) → ${got} (want ${want})`);
 }
+// Built-in calibrations: the same physical push reads the same cell screen-up and screen-down.
+// A push to the right shows up on the device as the "right" vector; flipped, its x is mirrored.
+const up = DEFAULT_CALIBRATIONS.up;
+const down = DEFAULT_CALIBRATIONS.down;
+const pairs: [string, { x: number; y: number }, { x: number; y: number }, number][] = [
+  ['right', up.right, { x: -up.right.x, y: up.right.y }, 6],
+  ['forward', up.forward, { x: -up.forward.x, y: up.forward.y }, 2],
+  ['forward-right', { x: up.forward.x + up.right.x, y: up.forward.y + up.right.y },
+    { x: -(up.forward.x + up.right.x), y: up.forward.y + up.right.y }, 3],
+];
+for (const [name, devUp, devDown, want] of pairs) {
+  const a = cellFor(devUp, up);
+  const b = cellFor(devDown, down);
+  const wrongSide = cellFor(devDown, up);
+  const ok = a === want && b === want;
+  if (!ok) failed++;
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: screen-up ${a}, screen-down ${b} (want ${want}; screen-down with the screen-up calibration would read ${wrongSide})`);
+}
+
 // Pure noise must not trigger.
 const quiet = new MoveDetector();
 let noiseHits = 0;

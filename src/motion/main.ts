@@ -1,11 +1,13 @@
 import './motion.css';
 import {
-  DEFAULT_CALIBRATION,
+  DEFAULT_CALIBRATIONS,
   MoveDetector,
+  facingFromGravityZ,
   cellFor,
   tableAngle,
   toTable,
   type Calibration,
+  type Facing,
   type MoveEvent,
   type Vec,
 } from './detector.ts';
@@ -24,8 +26,12 @@ const threshold = $<HTMLInputElement>('threshold');
 const thresholdValue = $('thresholdValue');
 const requireFlat = $<HTMLInputElement>('requireFlat');
 const trace = $<HTMLCanvasElement>('trace');
+const facingSelect = $<HTMLSelectElement>('facingMode');
 
-const CAL_KEY = 'motion-test:calibration';
+// v2 keeps one calibration per facing (the v1 value was measured screen-up only).
+const CAL_KEY = 'motion-test:calibration:v2';
+const FACING_KEY = 'motion-test:facing-mode';
+const FACING_LABEL: Record<Facing, string> = { up: '螢幕朝上', down: '背面朝上' };
 const OPT_KEY = 'motion-test:threshold';
 
 function load<T>(key: string, fallback: T): T {
@@ -44,7 +50,12 @@ function save(key: string, value: unknown) {
   }
 }
 
-let cal: Calibration = load(CAL_KEY, DEFAULT_CALIBRATION);
+let cals: Record<Facing, Calibration> = { ...DEFAULT_CALIBRATIONS, ...load(CAL_KEY, {}) };
+type FacingMode = 'auto' | Facing;
+let facingMode: FacingMode = load<FacingMode>(FACING_KEY, 'auto');
+/** Which way the phone lies for the current push (set when it settles flat). */
+let facing: Facing = 'down';
+const cal = () => cals[facing];
 const detector = new MoveDetector({ threshold: load(OPT_KEY, 0.8) });
 let mode: Mode = 'off';
 let purpose: Purpose = 'detect';
@@ -66,7 +77,10 @@ function render() {
   const label: Record<Mode, string> = {
     off: '尚未啟動',
     settling: requireFlat.checked ? '請把手機平放在桌上，保持靜止…' : '準備中…',
-    armed: purpose === 'detect' ? '已待命：推動手機一格' : `校正中：往 ${purpose === 'cal2' ? '2' : '6'} 推一格`,
+    armed:
+      purpose === 'detect'
+        ? `已待命（${FACING_LABEL[facing]}）：推動手機一格`
+        : `校正${FACING_LABEL[facing]}：往 ${purpose === 'cal2' ? '2' : '6'} 推一格`,
     capturing: '偵測中…',
     done: `結果：${result}`,
   };
@@ -75,8 +89,15 @@ function render() {
   thresholdValue.textContent = detector.options.threshold.toFixed(1);
   const fmt = (v: Vec) => `(${v.x.toFixed(2)}, ${v.y.toFixed(2)})`;
   const near = (a: Vec, b: Vec) => Math.hypot(a.x - b.x, a.y - b.y) < 0.05;
-  const custom = !near(cal.forward, DEFAULT_CALIBRATION.forward) || !near(cal.right, DEFAULT_CALIBRATION.right);
-  calInfo.textContent = `${custom ? '已重新校正' : '使用內建的校正值（你的 iPhone）'}：往前 ${fmt(cal.forward)}，往右 ${fmt(cal.right)}`;
+  calInfo.textContent = (['up', 'down'] as Facing[])
+    .map((f) => {
+      const c = cals[f];
+      const d = DEFAULT_CALIBRATIONS[f];
+      const custom = !near(c.forward, d.forward) || !near(c.right, d.right);
+      return `${FACING_LABEL[f]}・${custom ? '已重新校正' : '內建'}：往前 ${fmt(c.forward)}，往右 ${fmt(c.right)}`;
+    })
+    .join('\n');
+  facingSelect.value = facingMode;
 }
 
 threshold.value = String(detector.options.threshold);
@@ -86,6 +107,11 @@ threshold.addEventListener('input', () => {
   render();
 });
 requireFlat.addEventListener('change', render);
+facingSelect.addEventListener('change', () => {
+  facingMode = facingSelect.value as FacingMode;
+  save(FACING_KEY, facingMode);
+  render();
+});
 
 // ----- permission & sensor -----
 
@@ -167,6 +193,8 @@ function onMotion(e: DeviceMotionEvent) {
     if (flat && still) {
       stillSince ??= t;
       if (t - stillSince > 0.8) {
+        // Lock in which way the phone lies, so this push uses the matching calibration.
+        facing = facingMode === 'auto' ? facingFromGravityZ(gravity.z) ?? facing : facingMode;
         mode = 'armed';
         detector.reset();
         render();
@@ -191,30 +219,28 @@ function onMotion(e: DeviceMotionEvent) {
   finish(ev);
 }
 
-/** Which way the phone lay during the push (iOS: gravity z is negative with the screen up). */
-const facing = () => (gravity.z > 4 ? '背面朝上' : gravity.z < -4 ? '螢幕朝上' : '未平放');
-
 function finish(ev: MoveEvent) {
   if (purpose === 'cal2' || purpose === 'cal6') {
     const v = { x: ev.peakV.x / ev.peakSpeed, y: ev.peakV.y / ev.peakSpeed };
-    cal = purpose === 'cal2' ? { ...cal, forward: v } : { ...cal, right: v };
-    save(CAL_KEY, cal);
-    addLog(`校正 ${purpose === 'cal2' ? '往 2' : '往 6'} 完成`);
+    const c = cal();
+    cals = { ...cals, [facing]: purpose === 'cal2' ? { ...c, forward: v } : { ...c, right: v } };
+    save(CAL_KEY, cals);
+    addLog(`校正${FACING_LABEL[facing]} ${purpose === 'cal2' ? '往 2' : '往 6'} 完成`);
     showEvent(ev);
     arm('detect');
     return;
   }
-  result = cellFor(ev.peakV, cal);
+  result = cellFor(ev.peakV, cal());
   mode = 'done';
   showEvent(ev);
-  addLog(`結果 ${result}・${facing()}（角度 ${tableAngle(ev.peakV, cal).toFixed(0)}°，速度 ${(ev.peakSpeed * 100).toFixed(0)} cm/s）`);
+  addLog(`結果 ${result}・${FACING_LABEL[facing]}（角度 ${tableAngle(ev.peakV, cal()).toFixed(0)}°，速度 ${(ev.peakSpeed * 100).toFixed(0)} cm/s）`);
   render();
 }
 
 function showEvent(ev: MoveEvent) {
-  const tv = toTable(ev.peakV, cal);
+  const tv = toTable(ev.peakV, cal());
   lastEl.textContent =
-    `方向角度 ${tableAngle(ev.peakV, cal).toFixed(0)}°（0° = 往 6，90° = 往 2）\n` +
+    `擺法 ${FACING_LABEL[facing]}　方向角度 ${tableAngle(ev.peakV, cal()).toFixed(0)}°（0° = 往 6，90° = 往 2）\n` +
     `往右 ${tv.x.toFixed(3)}  往前 ${tv.y.toFixed(3)} m/s\n` +
     `最大速度 ${(ev.peakSpeed * 100).toFixed(1)} cm/s　最大加速度 ${ev.peakAccel.toFixed(2)} m/s²\n` +
     `時間 ${(ev.duration * 1000).toFixed(0)} ms　推算距離 約 ${(ev.distance * 100).toFixed(0)} cm（僅供參考）`;
@@ -230,7 +256,7 @@ function drawTrace(ev: MoveEvent) {
   ctx.moveTo(0, h / 2);
   ctx.lineTo(w, h / 2);
   ctx.stroke();
-  const pts = ev.trace.map((s) => ({ t: s.t, ...toTable({ x: s.ax, y: s.ay }, cal) }));
+  const pts = ev.trace.map((s) => ({ t: s.t, ...toTable({ x: s.ax, y: s.ay }, cal()) }));
   if (pts.length < 2) return;
   const t0 = pts[0].t;
   const span = Math.max(0.001, pts[pts.length - 1].t - t0);
@@ -269,8 +295,8 @@ const calibrate = (p: Purpose) => {
 $('cal2').addEventListener('click', () => calibrate('cal2'));
 $('cal6').addEventListener('click', () => calibrate('cal6'));
 $('calReset').addEventListener('click', () => {
-  cal = DEFAULT_CALIBRATION;
-  save(CAL_KEY, cal);
+  cals = { ...DEFAULT_CALIBRATIONS };
+  save(CAL_KEY, cals);
   addLog('已恢復內建校正值');
   render();
 });
