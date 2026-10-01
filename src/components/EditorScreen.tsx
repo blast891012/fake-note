@@ -14,9 +14,36 @@ import { isNoteEmpty, lineBlocks, noteText, noteTitle } from '../lib/note';
 import { drawingOriginY, exportDrawing, loadImageFile } from '../lib/drawing';
 import { hashPassword } from '../lib/crypto';
 import { useKeyboardInset } from '../lib/useKeyboardInset';
+import { listenForDigits, requestMotionPermission, type MotionStatus } from '../lib/motionInput';
 import { handwrittenNumber } from '../lib/handwriting';
 import { findTemplateNote, matchForcedItem, templateBlocks, templateLines } from '../lib/magic';
 import { PRESETS, type Preset } from '../lib/presets';
+
+const MOTION_DEBUG_KEY = 'fake-note:motion-debug';
+
+/**
+ * Faint testing indicator while motion input listens: ○ waiting for stillness,
+ * ● ready, digits read so far, and a brief red dot when a motion was ignored.
+ */
+function MotionIndicator({ status }: { status: MotionStatus }) {
+  const [flash, setFlash] = useState(false);
+  const flashTimer = useRef<number>();
+  useEffect(() => {
+    if (status.kind !== 'ignored') return;
+    // The timer outlives later status updates, so the red always clears.
+    setFlash(true);
+    window.clearTimeout(flashTimer.current);
+    flashTimer.current = window.setTimeout(() => setFlash(false), 700);
+  }, [status]);
+  useEffect(() => () => window.clearTimeout(flashTimer.current), []);
+  const dot = status.kind === 'waiting' || status.kind === 'ignored' ? '○' : '●';
+  const [a, b] = status.digits;
+  return (
+    <div className={`motion-indicator ${flash ? 'ignored' : ''}`} aria-hidden="true">
+      {flash ? '●' : dot} {a ?? '_'} {b ?? '_'}
+    </div>
+  );
+}
 
 const isLine = (b: Block): b is LineBlock => b.type === 'text' || b.type === 'check';
 const textBlock = (text = ''): Block => ({ id: uid(), type: 'text', text });
@@ -408,11 +435,90 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
   };
   const endMorePress = () => window.clearTimeout(moreTimer.current);
 
+  // ----- Motion Input (one-shot): tap the note's middle, then two gestures = two digits -----
+
+  const [motionListening, setMotionListening] = useState(false);
+  // Testing aid: a faint indicator of what motion input is doing (toggle in the long-press menu).
+  const [motionStatus, setMotionStatus] = useState<MotionStatus | null>(null);
+  const [motionDebug, setMotionDebug] = useState(() => {
+    try {
+      return localStorage.getItem(MOTION_DEBUG_KEY) !== 'off';
+    } catch {
+      return true;
+    }
+  });
+  const toggleMotionDebug = () => {
+    const next = !motionDebug;
+    setMotionDebug(next);
+    try {
+      localStorage.setItem(MOTION_DEBUG_KEY, next ? 'on' : 'off');
+    } catch {
+      /* private mode: this session only */
+    }
+  };
+  const stopMotion = useRef<(() => void) | null>(null);
+  const performMagicRef = useRef(performMagic);
+  performMagicRef.current = performMagic;
+
+  const toggleMotionInput = () => {
+    if (nav.motionInput) {
+      nav.setMotionInput(false);
+      return;
+    }
+    // Must start inside the tap so iOS shows its permission prompt.
+    void requestMotionPermission().then((ok) => {
+      if (ok) nav.setMotionInput(true);
+      else overlay.toast('Motion access not allowed');
+    });
+  };
+
+  const startMotion = () => {
+    if (motionListening) return;
+    (document.activeElement as HTMLElement | null)?.blur();
+    setMotionListening(true);
+    stopMotion.current = listenForDigits(
+      2,
+      ([a, b]) => {
+        stopMotion.current = null;
+        setMotionListening(false);
+        setMotionStatus(null);
+        nav.setMotionInput(false); // one use, then off
+        performMagicRef.current(a * 10 + b);
+      },
+      setMotionStatus,
+    );
+  };
+
+  // Switching it off (or leaving the note) stops listening.
+  useEffect(() => {
+    if (!nav.motionInput && stopMotion.current) {
+      stopMotion.current();
+      stopMotion.current = null;
+      setMotionListening(false);
+      setMotionStatus(null);
+    }
+  }, [nav.motionInput]);
+  useEffect(() => () => stopMotion.current?.(), []);
+
   const openTemplateMenu = (anchor: HTMLElement) => {
     (document.activeElement as HTMLElement | null)?.blur();
     const active = data.settings.activeTemplateId;
     const current = data.templates.find((t) => t.id === active);
     overlay.menu(anchor, [
+      [
+        {
+          label: 'Motion Input',
+          detail: nav.motionInput ? 'On · tap the note to start' : 'Off · one use',
+          checked: nav.motionInput,
+          onSelect: toggleMotionInput,
+        },
+        {
+          label: 'Motion Debug',
+          detail: motionDebug ? 'On · faint status at the top' : 'Off',
+          checked: motionDebug,
+          onSelect: toggleMotionDebug,
+        },
+      ],
       data.templates.map((t) => ({
         label: t.title,
         detail: `${t.items.length} items · ${t.forced}`,
@@ -663,6 +769,11 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
         onPointerCancel={endPress}
         onContextMenu={(e) => e.preventDefault()}
       />
+      {motionDebug && motionStatus && <MotionIndicator status={motionStatus} />}
+      {nav.motionInput && (
+        // While armed, a tap on the note starts motion input instead of editing.
+        <div className="motion-tap" onClick={startMotion} />
+      )}
       <div className="scroll editor-scroll" ref={scrollRef}>
         {lineBlocks(note).some((b) => b.text.trim()) && <div className="note-date">{longDate(note.updatedAt)}</div>}
         <div className="note-body">
