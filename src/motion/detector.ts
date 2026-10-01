@@ -39,10 +39,16 @@ export interface Calibration {
 }
 
 /**
- * Lying face-down with the top edge pointing away from you: the device y axis points
- * forward and the device x axis points to your left.
+ * Textbook axes for a phone lying face-down with the top edge pointing away from you:
+ * the device y axis points forward and the device x axis points to your left.
  */
-export const DEFAULT_CALIBRATION: Calibration = { forward: { x: 0, y: 1 }, right: { x: -1, y: 0 } };
+export const FACE_DOWN_TOP_AWAY: Calibration = { forward: { x: 0, y: 1 }, right: { x: -1, y: 0 } };
+
+/** Measured on the performer's iPhone (calibrated once on the test page). */
+export const DEFAULT_CALIBRATION: Calibration = {
+  forward: { x: 0.04, y: -1.0 },
+  right: { x: -0.99, y: -0.11 },
+};
 
 export interface DetectorOptions {
   /** Smoothed horizontal acceleration (m/s²) that starts a push. */

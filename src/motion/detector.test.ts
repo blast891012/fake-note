@@ -1,5 +1,5 @@
 // Quick self-check: node --experimental-strip-types src/motion/detector.test.ts
-import { DEFAULT_CALIBRATION, MoveDetector, cellFor, type Sample } from './detector.ts';
+import { FACE_DOWN_TOP_AWAY, MoveDetector, cellFor, type Sample } from './detector.ts';
 
 /** A 0.35 s push along (dx, dy) in device axes: accelerate, then decelerate, at 60 Hz. */
 function push(dx: number, dy: number, peak = 2.5, noise = 0.05): Sample[] {
@@ -15,7 +15,7 @@ function push(dx: number, dy: number, peak = 2.5, noise = 0.05): Sample[] {
 }
 
 const s = Math.SQRT1_2;
-// Device-axis push → expected cell with the default (face-down, top away) calibration.
+// Device-axis push → expected cell for a phone lying face-down with its top edge away.
 const cases: [number, number, number][] = [
   [0, 1, 2], [0, -1, 8], [-1, 0, 6], [1, 0, 4],
   [s, s, 1], [-s, s, 3], [s, -s, 7], [-s, -s, 9],
@@ -26,7 +26,7 @@ for (const [dx, dy, want] of cases) {
   let got: number | null = null;
   for (const sample of push(dx, dy)) {
     const ev = d.push(sample);
-    if (ev) got = cellFor(ev.peakV, DEFAULT_CALIBRATION);
+    if (ev) got = cellFor(ev.peakV, FACE_DOWN_TOP_AWAY);
   }
   const ok = got === want;
   if (!ok) failed++;

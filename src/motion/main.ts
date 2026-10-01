@@ -74,8 +74,9 @@ function render() {
   statusEl.dataset.mode = mode;
   thresholdValue.textContent = detector.options.threshold.toFixed(1);
   const fmt = (v: Vec) => `(${v.x.toFixed(2)}, ${v.y.toFixed(2)})`;
-  const custom = JSON.stringify(cal) !== JSON.stringify(DEFAULT_CALIBRATION);
-  calInfo.textContent = `${custom ? '已校正' : '使用預設（背面朝上、頂端朝外）'}：往前 ${fmt(cal.forward)}，往右 ${fmt(cal.right)}`;
+  const near = (a: Vec, b: Vec) => Math.hypot(a.x - b.x, a.y - b.y) < 0.05;
+  const custom = !near(cal.forward, DEFAULT_CALIBRATION.forward) || !near(cal.right, DEFAULT_CALIBRATION.right);
+  calInfo.textContent = `${custom ? '已重新校正' : '使用內建的校正值（你的 iPhone）'}：往前 ${fmt(cal.forward)}，往右 ${fmt(cal.right)}`;
 }
 
 threshold.value = String(detector.options.threshold);
@@ -190,6 +191,9 @@ function onMotion(e: DeviceMotionEvent) {
   finish(ev);
 }
 
+/** Which way the phone lay during the push (iOS: gravity z is negative with the screen up). */
+const facing = () => (gravity.z > 4 ? '背面朝上' : gravity.z < -4 ? '螢幕朝上' : '未平放');
+
 function finish(ev: MoveEvent) {
   if (purpose === 'cal2' || purpose === 'cal6') {
     const v = { x: ev.peakV.x / ev.peakSpeed, y: ev.peakV.y / ev.peakSpeed };
@@ -203,7 +207,7 @@ function finish(ev: MoveEvent) {
   result = cellFor(ev.peakV, cal);
   mode = 'done';
   showEvent(ev);
-  addLog(`結果 ${result}（角度 ${tableAngle(ev.peakV, cal).toFixed(0)}°，速度 ${(ev.peakSpeed * 100).toFixed(0)} cm/s）`);
+  addLog(`結果 ${result}・${facing()}（角度 ${tableAngle(ev.peakV, cal).toFixed(0)}°，速度 ${(ev.peakSpeed * 100).toFixed(0)} cm/s）`);
   render();
 }
 
@@ -267,7 +271,7 @@ $('cal6').addEventListener('click', () => calibrate('cal6'));
 $('calReset').addEventListener('click', () => {
   cal = DEFAULT_CALIBRATION;
   save(CAL_KEY, cal);
-  addLog('已清除校正');
+  addLog('已恢復內建校正值');
   render();
 });
 
