@@ -66,7 +66,20 @@ function run(samples: Sample[]): (number | null)[] {
   }
   return out;
 }
+// A gentle lift: vertical peak 0.8 m/s², under the 0.8 trigger before the boost.
+function gentleLift(gain: number): (number | null)[] {
+  const d = new MoveDetector({ verticalGain: gain });
+  const out: (number | null)[] = [];
+  for (const smp of push(0, 0, 0.8).map((x, i) => ({ ...x, az: (i / 60 < 0.35 ? Math.sin((i / 60 / 0.35) * 2 * Math.PI) * 0.8 : 0), gz: 9.8 }))) {
+    const ev = d.push(smp);
+    if (ev) out.push(gestureCell(ev, cal));
+  }
+  return out;
+}
 const checks: [string, (number | null)[], (number | null)[]][] = [
+  ['gentle lift, no boost → nothing', gentleLift(1), []],
+  ['gentle lift, ×1.5 boost → 5', gentleLift(1.5), [5]],
+  ['push with some vertical bob stays a push', run(gesture(0, 1, 0.5)), [2]],
   ['lift and set down', run(gesture(0, 0, 1)), [5]],
   ['lift with a little drift', run(gesture(0.2, 0.1, 1)), [5]],
   ['push forward stays a push', run(gesture(0, 1, 0.1)), [2]],

@@ -58,7 +58,8 @@ let facingMode: FacingMode = load<FacingMode>(FACING_KEY, 'auto');
 /** Which way the phone lies for the current push (set when it settles flat). */
 let facing: Facing = 'down';
 const cal = () => cals[facing];
-const detector = new MoveDetector({ threshold: load(OPT_KEY, 0.8) });
+// Vertical boost (lift = 5) shared with the notes app's "Lift (5) Boost" setting.
+const detector = new MoveDetector({ threshold: load(OPT_KEY, 0.8), verticalGain: load('motion-test:vertical-gain', 1.5) });
 let mode: Mode = 'off';
 let purpose: Purpose = 'detect';
 let stillSince: number | null = null;
