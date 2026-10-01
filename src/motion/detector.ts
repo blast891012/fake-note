@@ -30,6 +30,8 @@ export interface MoveEvent {
   peakAccel: number;
   /** Smallest |gravity z| during the gesture; well under 9.8 means the phone tilted. */
   minFlatness: number;
+  /** Vertical boost the detector used (see DetectorOptions.verticalGain). */
+  verticalGain?: number;
   duration: number;
   /** Rough travelled distance from double integration (drifts; for debugging only). */
   distance: number;
@@ -104,6 +106,12 @@ export interface DetectorOptions {
    * quiet levels so constant shake neither starts a gesture nor keeps one from ending.
    */
   noiseFloor: number;
+  /**
+   * Weight of vertical (device z) motion: lifting the phone produces less acceleration
+   * than a push of the same effort, so it is boosted both for triggering and for
+   * deciding that a gesture is a 5.
+   */
+  verticalGain: number;
 }
 
 export const DEFAULT_OPTIONS: DetectorOptions = {
@@ -114,7 +122,11 @@ export const DEFAULT_OPTIONS: DetectorOptions = {
   preRoll: 0.15,
   cooldown: 0.3,
   noiseFloor: 0,
+  verticalGain: 1.5,
 };
+
+/** Default boost for vertical motion (lift and set down = 5). */
+export const DEFAULT_VERTICAL_GAIN = DEFAULT_OPTIONS.verticalGain;
 
 export class MoveDetector {
   options: DetectorOptions;
@@ -142,7 +154,7 @@ export class MoveDetector {
   /** Feeds one sample; returns a move when a push has just finished. */
   push(s: Sample): MoveEvent | null {
     const o = this.options;
-    const mag = Math.hypot(s.ax, s.ay, s.az);
+    const mag = Math.hypot(s.ax, s.ay, s.az * o.verticalGain);
     this.smoothed = 0.6 * this.smoothed + 0.4 * mag;
     this.history.push(s);
     while (this.history.length && s.t - this.history[0].t > o.preRoll) this.history.shift();
@@ -171,7 +183,14 @@ export class MoveDetector {
     this.quietSince = null;
     this.cooldownUntil = s.t + o.cooldown;
     const ev = analyse(samples);
-    return Math.max(ev.peakSpeed, ev.peakVerticalSpeed) >= o.minSpeed ? ev : null;
+    ev.verticalGain = o.verticalGain;
+    return Math.max(ev.peakSpeed, ev.peakVerticalSpeed * o.verticalGain) >= o.minSpeed ? ev : null;
+  }
+
+  /** Smoothed motion level and the level a gesture must reach (for debug displays). */
+  get level(): { value: number; trigger: number } {
+    const o = this.options;
+    return { value: this.smoothed, trigger: Math.max(o.threshold, o.noiseFloor * 2.2) };
   }
 }
 
@@ -253,6 +272,6 @@ export const TILT_LIMIT = 7;
  */
 export function gestureCell(ev: MoveEvent, cal: Calibration): number | null {
   if (ev.minFlatness < TILT_LIMIT) return null;
-  if (ev.peakVerticalSpeed > ev.peakSpeed) return 5;
+  if (ev.peakVerticalSpeed * (ev.verticalGain ?? 1) > ev.peakSpeed) return 5;
   return cellFor(ev.peakV, cal);
 }

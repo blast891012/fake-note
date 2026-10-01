@@ -16,10 +16,13 @@ import { hashPassword } from '../lib/crypto';
 import { useKeyboardInset } from '../lib/useKeyboardInset';
 import {
   DEFAULT_MOTION_THRESHOLD,
+  DEFAULT_VERTICAL_GAIN,
   getMotionThreshold,
+  getVerticalGain,
   listenForDigits,
   requestMotionPermission,
   setMotionThreshold,
+  setVerticalGain,
   type MotionStatus,
 } from '../lib/motionInput';
 import { handwrittenNumber } from '../lib/handwriting';
@@ -45,7 +48,12 @@ function MotionIndicator({ status }: { status: MotionStatus }) {
   useEffect(() => () => window.clearTimeout(flashTimer.current), []);
   const dot = status.kind === 'waiting' || status.kind === 'ignored' ? '○' : '●';
   const [a, b] = status.digits;
-  const level = status.kind === 'waiting' && status.level !== undefined ? ` ${status.level.toFixed(2)}` : '';
+  const level =
+    status.kind === 'waiting' && status.level !== undefined
+      ? ` ${status.level.toFixed(2)}`
+      : status.kind === 'ready' && status.level !== undefined && status.trigger !== undefined
+        ? ` ${status.level.toFixed(2)}/${status.trigger.toFixed(2)}`
+        : '';
   return (
     <div className={`motion-indicator ${flash ? 'ignored' : ''}`} aria-hidden="true">
       {flash ? '●' : dot} {a ?? '_'} {b ?? '_'}
@@ -528,6 +536,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
           onSelect: toggleMotionDebug,
         },
         sensitivityItem(),
+        liftBoostItem(),
       ],
       data.templates.map((t) => ({
         label: t.title,
@@ -581,6 +590,37 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
           onSelect: () => {
             setMotionThreshold(l);
             overlay.toast(`Motion sensitivity ${l.toFixed(1)}`);
+          },
+        })),
+      ],
+    };
+  };
+
+  /** Long-press menu entry: how strongly vertical motion (lift = 5) is boosted. */
+  const liftBoostItem = (): MenuItem => {
+    const current = getVerticalGain();
+    const levels = [1.0, 1.25, 1.5, 1.75, 2.0, 2.5];
+    if (!levels.some((l) => Math.abs(l - current) < 0.01)) levels.push(current);
+    levels.sort((a, b) => a - b);
+    const note = (l: number) =>
+      Math.abs(l - DEFAULT_VERTICAL_GAIN) < 0.01
+        ? 'Default'
+        : l === 1
+          ? 'Same as other digits'
+          : l === levels[levels.length - 1]
+            ? '5 easiest'
+            : undefined;
+    return {
+      label: 'Lift (5) Boost',
+      detail: `×${current} · higher = 5 easier`,
+      submenu: [
+        levels.map((l) => ({
+          label: `×${l}`,
+          detail: note(l),
+          checked: Math.abs(l - current) < 0.01,
+          onSelect: () => {
+            setVerticalGain(l);
+            overlay.toast(`Lift (5) boost ×${l}`);
           },
         })),
       ],

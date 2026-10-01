@@ -1,5 +1,6 @@
 import {
   DEFAULT_CALIBRATIONS,
+  DEFAULT_VERTICAL_GAIN,
   MoveDetector,
   facingFromGravityZ,
   gestureCell,
@@ -11,6 +12,7 @@ import {
 // sensitivity carry over; the built-in values are used when nothing is saved.
 const CAL_KEY = 'motion-test:calibration:v2';
 const THRESHOLD_KEY = 'motion-test:threshold';
+const VERTICAL_GAIN_KEY = 'motion-test:vertical-gain';
 
 function load<T>(key: string, fallback: T): T {
   try {
@@ -31,6 +33,21 @@ export function getMotionThreshold(): number {
 export function setMotionThreshold(value: number) {
   try {
     localStorage.setItem(THRESHOLD_KEY, JSON.stringify(value));
+  } catch {
+    /* private mode: not saved */
+  }
+}
+
+/** Boost for vertical motion (lift = 5): higher makes 5 easier to trigger. */
+export { DEFAULT_VERTICAL_GAIN };
+
+export function getVerticalGain(): number {
+  return load(VERTICAL_GAIN_KEY, DEFAULT_VERTICAL_GAIN);
+}
+
+export function setVerticalGain(value: number) {
+  try {
+    localStorage.setItem(VERTICAL_GAIN_KEY, JSON.stringify(value));
   } catch {
     /* private mode: not saved */
   }
@@ -70,7 +87,7 @@ const BUSY_LIMIT = 1.0;
 /** Progress reports while listening, for the optional debug indicator. */
 export type MotionStatus =
   | { kind: 'waiting'; digits: number[]; level?: number } // settling; level = smoothed motion (m/s²)
-  | { kind: 'ready'; digits: number[] } // ready for the next gesture
+  | { kind: 'ready'; digits: number[]; level?: number; trigger?: number } // ready; level vs the trigger level
   | { kind: 'ignored'; digits: number[] }; // a tilted motion (flip / pick-up) was ignored
 
 export function listenForDigits(
@@ -79,7 +96,7 @@ export function listenForDigits(
   onStatus?: (status: MotionStatus) => void,
 ): () => void {
   const cals: Record<Facing, Calibration> = { ...DEFAULT_CALIBRATIONS, ...load(CAL_KEY, {}) };
-  const detector = new MoveDetector({ threshold: getMotionThreshold() });
+  const detector = new MoveDetector({ threshold: getMotionThreshold(), verticalGain: getVerticalGain() });
   let noiseSum = 0; // background shake while settling: running sum / count of the level
   let noiseCount = 0;
   const gravity = { x: 0, y: 0, z: 0 };
@@ -135,7 +152,15 @@ export function listenForDigits(
     }
 
     const ev = detector.push({ t, ax, ay, az, gz });
-    if (!ev) return;
+    if (!ev) {
+      // Live level for the debug indicator, so a too-gentle gesture is visible.
+      if (!detector.capturing && t - lastReport > 0.2) {
+        lastReport = t;
+        const { value, trigger } = detector.level;
+        onStatus?.({ kind: 'ready', digits: [...digits], level: value, trigger });
+      }
+      return;
+    }
     const facing = facingFromGravityZ(ev.trace[0]?.gz ?? gz);
     const cell = facing ? gestureCell(ev, cals[facing]) : null;
     if (cell === null) {
