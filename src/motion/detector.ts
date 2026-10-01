@@ -1,8 +1,8 @@
 /**
- * Detects which way a phone lying flat on a table is pushed, by integrating the
- * horizontal (device x/y) acceleration of one short push into a velocity vector.
- * Only the direction is reliable; distance drifts, so callers map it to the 8
- * neighbours of the centre cell of a 3×3 grid.
+ * Detects one short gesture of a phone lying flat on a table by integrating its
+ * acceleration into a velocity vector. A sideways push maps (by direction only;
+ * distance drifts) to one of the 8 neighbours of the centre of a 3×3 grid, and
+ * lifting the phone and setting it back down (mostly vertical) maps to 5.
  */
 
 export interface Vec {
@@ -17,13 +17,19 @@ export interface Sample {
   ax: number;
   ay: number;
   az: number;
+  /** Gravity along the device z axis (m/s²); about ±9.8 while lying flat. */
+  gz?: number;
 }
 
 export interface MoveEvent {
   /** Velocity at its peak, device axes (m/s). */
   peakV: Vec;
   peakSpeed: number;
+  /** Peak vertical (device z) speed, m/s: large when the phone is lifted and set down. */
+  peakVerticalSpeed: number;
   peakAccel: number;
+  /** Smallest |gravity z| during the gesture; well under 9.8 means the phone tilted. */
+  minFlatness: number;
   duration: number;
   /** Rough travelled distance from double integration (drifts; for debugging only). */
   distance: number;
@@ -91,6 +97,8 @@ export interface DetectorOptions {
   maxDuration: number;
   /** Samples kept from just before the threshold was crossed (s). */
   preRoll: number;
+  /** Ignore input this long after a gesture ends (s), so its tail isn't a new gesture. */
+  cooldown: number;
 }
 
 export const DEFAULT_OPTIONS: DetectorOptions = {
@@ -99,6 +107,7 @@ export const DEFAULT_OPTIONS: DetectorOptions = {
   minSpeed: 0.04,
   maxDuration: 1.5,
   preRoll: 0.15,
+  cooldown: 0.3,
 };
 
 export class MoveDetector {
@@ -107,6 +116,7 @@ export class MoveDetector {
   private smoothed = 0;
   private capture: Sample[] | null = null;
   private quietSince: number | null = null;
+  private cooldownUntil = -Infinity;
 
   constructor(options: Partial<DetectorOptions> = {}) {
     this.options = { ...DEFAULT_OPTIONS, ...options };
@@ -116,6 +126,7 @@ export class MoveDetector {
     this.capture = null;
     this.quietSince = null;
     this.smoothed = 0;
+    this.cooldownUntil = -Infinity;
   }
 
   get capturing(): boolean {
@@ -125,12 +136,13 @@ export class MoveDetector {
   /** Feeds one sample; returns a move when a push has just finished. */
   push(s: Sample): MoveEvent | null {
     const o = this.options;
-    const mag = Math.hypot(s.ax, s.ay);
+    const mag = Math.hypot(s.ax, s.ay, s.az);
     this.smoothed = 0.6 * this.smoothed + 0.4 * mag;
     this.history.push(s);
     while (this.history.length && s.t - this.history[0].t > o.preRoll) this.history.shift();
 
     if (!this.capture) {
+      if (s.t < this.cooldownUntil) return null;
       if (this.smoothed > o.threshold) {
         this.capture = [...this.history];
         this.quietSince = null;
@@ -149,8 +161,9 @@ export class MoveDetector {
     const samples = this.capture;
     this.capture = null;
     this.quietSince = null;
+    this.cooldownUntil = s.t + o.cooldown;
     const ev = analyse(samples);
-    return ev.peakSpeed >= o.minSpeed ? ev : null;
+    return Math.max(ev.peakSpeed, ev.peakVerticalSpeed) >= o.minSpeed ? ev : null;
   }
 }
 
@@ -158,6 +171,9 @@ export class MoveDetector {
 export function analyse(samples: Sample[]): MoveEvent {
   let vx = 0;
   let vy = 0;
+  let vz = 0;
+  let peakVerticalSpeed = 0;
+  let minFlatness = Infinity;
   let px = 0;
   let py = 0;
   let peakV: Vec = { x: 0, y: 0 };
@@ -169,6 +185,9 @@ export function analyse(samples: Sample[]): MoveEvent {
     const ay = (samples[i].ay + samples[i - 1].ay) / 2;
     vx += ax * dt;
     vy += ay * dt;
+    vz += ((samples[i].az + samples[i - 1].az) / 2) * dt;
+    peakVerticalSpeed = Math.max(peakVerticalSpeed, Math.abs(vz));
+    if (samples[i].gz !== undefined) minFlatness = Math.min(minFlatness, Math.abs(samples[i].gz!));
     px += vx * dt;
     py += vy * dt;
     const speed = Math.hypot(vx, vy);
@@ -179,7 +198,16 @@ export function analyse(samples: Sample[]): MoveEvent {
     peakAccel = Math.max(peakAccel, Math.hypot(samples[i].ax, samples[i].ay));
   }
   const duration = samples.length ? samples[samples.length - 1].t - samples[0].t : 0;
-  return { peakV, peakSpeed, peakAccel, duration, distance: Math.hypot(px, py), trace: samples };
+  return {
+    peakV,
+    peakSpeed,
+    peakVerticalSpeed,
+    peakAccel,
+    minFlatness: Number.isFinite(minFlatness) ? minFlatness : 9.8,
+    duration,
+    distance: Math.hypot(px, py),
+    trace: samples,
+  };
 }
 
 const normalize = (v: Vec): Vec => {
@@ -205,4 +233,18 @@ export function cellFor(v: Vec, cal: Calibration): number {
   const sector = Math.round(tableAngle(v, cal) / 45);
   const map: Record<number, number> = { 0: 6, 1: 3, 2: 2, 3: 1, 4: 4, [-4]: 4, [-3]: 7, [-2]: 8, [-1]: 9 };
   return map[sector];
+}
+
+/** Gestures where |gravity z| dropped below this tilted the phone (picked up / flipped). */
+export const TILT_LIMIT = 7;
+
+/**
+ * Cell for a gesture: 5 when the movement was mostly vertical (lifted and set down),
+ * otherwise the push direction. Null when the phone tilted, i.e. it was picked up or
+ * flipped rather than pushed.
+ */
+export function gestureCell(ev: MoveEvent, cal: Calibration): number | null {
+  if (ev.minFlatness < TILT_LIMIT) return null;
+  if (ev.peakVerticalSpeed > ev.peakSpeed) return 5;
+  return cellFor(ev.peakV, cal);
 }

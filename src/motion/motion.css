@@ -172,3 +172,12 @@ canvas {
 #calInfo {
   white-space: pre-line;
 }
+
+.number {
+  text-align: center;
+  font-size: 64px;
+  font-weight: 700;
+  letter-spacing: 8px;
+  font-variant-numeric: tabular-nums;
+  margin: -4px 0 12px;
+}
