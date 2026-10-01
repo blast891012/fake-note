@@ -1357,3 +1357,14 @@ textarea {
 .template-status.error {
   color: var(--destructive);
 }
+
+/* Motion Input armed: invisible layer over the note body (between the top and bottom bars). */
+.motion-tap {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(var(--safe-top) + 64px);
+  bottom: calc(var(--safe-bottom) + 72px);
+  z-index: 9;
+  -webkit-touch-callout: none;
+}

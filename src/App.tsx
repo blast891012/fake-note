@@ -26,6 +26,7 @@ export default function App() {
   const [exiting, setExiting] = useState<Entry | null>(null);
   const [unlocked, setUnlocked] = useState(false);
   const pendingTrick = useRef<PendingTrick | null>(null);
+  const [motionInput, setMotionInput] = useState(false);
   const stackRef = useRef(stack);
   stackRef.current = stack;
   const dataRef = useRef(data);
@@ -107,8 +108,10 @@ export default function App() {
       unlocked,
       setUnlocked,
       pendingTrick,
+      motionInput,
+      setMotionInput,
     }),
-    [applyTrick, cleanup, doPop, unlocked],
+    [applyTrick, cleanup, doPop, unlocked, motionInput],
   );
 
   // Interactive edge-swipe back (only needed when running as a home-screen app).

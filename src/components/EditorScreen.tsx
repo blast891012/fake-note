@@ -14,6 +14,7 @@ import { isNoteEmpty, lineBlocks, noteText, noteTitle } from '../lib/note';
 import { drawingOriginY, exportDrawing, loadImageFile } from '../lib/drawing';
 import { hashPassword } from '../lib/crypto';
 import { useKeyboardInset } from '../lib/useKeyboardInset';
+import { listenForDigits, requestMotionPermission } from '../lib/motionInput';
 import { handwrittenNumber } from '../lib/handwriting';
 import { findTemplateNote, matchForcedItem, templateBlocks, templateLines } from '../lib/magic';
 import { PRESETS, type Preset } from '../lib/presets';
@@ -408,11 +409,60 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
   };
   const endMorePress = () => window.clearTimeout(moreTimer.current);
 
+  // ----- Motion Input (one-shot): tap the note's middle, then two gestures = two digits -----
+
+  const [motionListening, setMotionListening] = useState(false);
+  const stopMotion = useRef<(() => void) | null>(null);
+  const performMagicRef = useRef(performMagic);
+  performMagicRef.current = performMagic;
+
+  const toggleMotionInput = () => {
+    if (nav.motionInput) {
+      nav.setMotionInput(false);
+      return;
+    }
+    // Must start inside the tap so iOS shows its permission prompt.
+    void requestMotionPermission().then((ok) => {
+      if (ok) nav.setMotionInput(true);
+      else overlay.toast('Motion access not allowed');
+    });
+  };
+
+  const startMotion = () => {
+    if (motionListening) return;
+    (document.activeElement as HTMLElement | null)?.blur();
+    setMotionListening(true);
+    stopMotion.current = listenForDigits(2, ([a, b]) => {
+      stopMotion.current = null;
+      setMotionListening(false);
+      nav.setMotionInput(false); // one use, then off
+      performMagicRef.current(a * 10 + b);
+    });
+  };
+
+  // Switching it off (or leaving the note) stops listening.
+  useEffect(() => {
+    if (!nav.motionInput && stopMotion.current) {
+      stopMotion.current();
+      stopMotion.current = null;
+      setMotionListening(false);
+    }
+  }, [nav.motionInput]);
+  useEffect(() => () => stopMotion.current?.(), []);
+
   const openTemplateMenu = (anchor: HTMLElement) => {
     (document.activeElement as HTMLElement | null)?.blur();
     const active = data.settings.activeTemplateId;
     const current = data.templates.find((t) => t.id === active);
     overlay.menu(anchor, [
+      [
+        {
+          label: 'Motion Input',
+          detail: nav.motionInput ? 'On · tap the note to start' : 'Off · one use',
+          checked: nav.motionInput,
+          onSelect: toggleMotionInput,
+        },
+      ],
       data.templates.map((t) => ({
         label: t.title,
         detail: `${t.items.length} items · ${t.forced}`,
@@ -663,6 +713,10 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
         onPointerCancel={endPress}
         onContextMenu={(e) => e.preventDefault()}
       />
+      {nav.motionInput && (
+        // While armed, a tap on the note starts motion input instead of editing.
+        <div className="motion-tap" onClick={startMotion} />
+      )}
       <div className="scroll editor-scroll" ref={scrollRef}>
         {lineBlocks(note).some((b) => b.text.trim()) && <div className="note-date">{longDate(note.updatedAt)}</div>}
         <div className="note-body">

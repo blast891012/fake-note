@@ -16,6 +16,9 @@ export interface Nav {
   setUnlocked: (v: boolean) => void;
   /** Secret number trick waiting for the forced note to be opened (in memory only). */
   pendingTrick: MutableRefObject<PendingTrick | null>;
+  /** One-shot "Motion Input": the next tap on a note's middle reads two digits by motion. */
+  motionInput: boolean;
+  setMotionInput: (v: boolean) => void;
 }
 
 export const NavContext = createContext<Nav | null>(null);
