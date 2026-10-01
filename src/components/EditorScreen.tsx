@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useStore } from '../store';
 import { useNav } from '../nav';
-import { useOverlay } from './Overlay';
+import { useOverlay, type MenuItem } from './Overlay';
 import { BackButton, GlassButton, TopBar } from './Chrome';
 import DrawingEditor from './DrawingEditor';
 import MagicPicker from './MagicPicker';
@@ -14,7 +14,14 @@ import { isNoteEmpty, lineBlocks, noteText, noteTitle } from '../lib/note';
 import { drawingOriginY, exportDrawing, loadImageFile } from '../lib/drawing';
 import { hashPassword } from '../lib/crypto';
 import { useKeyboardInset } from '../lib/useKeyboardInset';
-import { listenForDigits, requestMotionPermission, type MotionStatus } from '../lib/motionInput';
+import {
+  DEFAULT_MOTION_THRESHOLD,
+  getMotionThreshold,
+  listenForDigits,
+  requestMotionPermission,
+  setMotionThreshold,
+  type MotionStatus,
+} from '../lib/motionInput';
 import { handwrittenNumber } from '../lib/handwriting';
 import { findTemplateNote, matchForcedItem, templateBlocks, templateLines } from '../lib/magic';
 import { PRESETS, type Preset } from '../lib/presets';
@@ -520,6 +527,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
           checked: motionDebug,
           onSelect: toggleMotionDebug,
         },
+        sensitivityItem(),
       ],
       data.templates.map((t) => ({
         label: t.title,
@@ -546,6 +554,37 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
         onSelect: () => setTemplateForm({ preset }),
       })),
     ]);
+  };
+
+  /** Long-press menu entry: pick the motion trigger level (lower = more sensitive). */
+  const sensitivityItem = (): MenuItem => {
+    const current = getMotionThreshold();
+    const levels = [0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.2, 1.5];
+    if (!levels.some((l) => Math.abs(l - current) < 0.01)) levels.push(current);
+    levels.sort((a, b) => a - b);
+    const note = (l: number) =>
+      Math.abs(l - DEFAULT_MOTION_THRESHOLD) < 0.01
+        ? 'Default'
+        : l === levels[0]
+          ? 'Most sensitive'
+          : l === levels[levels.length - 1]
+            ? 'Least sensitive'
+            : undefined;
+    return {
+      label: 'Motion Sensitivity',
+      detail: `${current.toFixed(1)} m/s² · lower = more sensitive`,
+      submenu: [
+        levels.map((l) => ({
+          label: `${l.toFixed(1)} m/s²`,
+          detail: note(l),
+          checked: Math.abs(l - current) < 0.01,
+          onSelect: () => {
+            setMotionThreshold(l);
+            overlay.toast(`Motion sensitivity ${l.toFixed(1)}`);
+          },
+        })),
+      ],
+    };
   };
 
   const deleteTemplate = async (id: string, title: string) => {

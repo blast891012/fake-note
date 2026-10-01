@@ -21,6 +21,21 @@ function load<T>(key: string, fallback: T): T {
   }
 }
 
+/** Gesture trigger level (m/s²): lower is more sensitive. Shared with /motion.html. */
+export const DEFAULT_MOTION_THRESHOLD = 0.8;
+
+export function getMotionThreshold(): number {
+  return load(THRESHOLD_KEY, DEFAULT_MOTION_THRESHOLD);
+}
+
+export function setMotionThreshold(value: number) {
+  try {
+    localStorage.setItem(THRESHOLD_KEY, JSON.stringify(value));
+  } catch {
+    /* private mode: not saved */
+  }
+}
+
 /**
  * Asks iOS for motion access. Must be called synchronously inside a tap handler;
  * resolves true where no permission is needed.
@@ -64,7 +79,7 @@ export function listenForDigits(
   onStatus?: (status: MotionStatus) => void,
 ): () => void {
   const cals: Record<Facing, Calibration> = { ...DEFAULT_CALIBRATIONS, ...load(CAL_KEY, {}) };
-  const detector = new MoveDetector({ threshold: load(THRESHOLD_KEY, 0.8) });
+  const detector = new MoveDetector({ threshold: getMotionThreshold() });
   let noiseSum = 0; // background shake while settling: running sum / count of the level
   let noiseCount = 0;
   const gravity = { x: 0, y: 0, z: 0 };
