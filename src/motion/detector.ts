@@ -99,6 +99,11 @@ export interface DetectorOptions {
   preRoll: number;
   /** Ignore input this long after a gesture ends (s), so its tail isn't a new gesture. */
   cooldown: number;
+  /**
+   * Background shake (smoothed m/s², e.g. a hand-held phone). Raises the trigger and
+   * quiet levels so constant shake neither starts a gesture nor keeps one from ending.
+   */
+  noiseFloor: number;
 }
 
 export const DEFAULT_OPTIONS: DetectorOptions = {
@@ -108,6 +113,7 @@ export const DEFAULT_OPTIONS: DetectorOptions = {
   maxDuration: 1.5,
   preRoll: 0.15,
   cooldown: 0.3,
+  noiseFloor: 0,
 };
 
 export class MoveDetector {
@@ -141,9 +147,11 @@ export class MoveDetector {
     this.history.push(s);
     while (this.history.length && s.t - this.history[0].t > o.preRoll) this.history.shift();
 
+    const trigger = Math.max(o.threshold, o.noiseFloor * 2.2);
+    const quietLevel = Math.max(o.threshold * 0.4, o.noiseFloor * 1.5);
     if (!this.capture) {
       if (s.t < this.cooldownUntil) return null;
-      if (this.smoothed > o.threshold) {
+      if (this.smoothed > trigger) {
         this.capture = [...this.history];
         this.quietSince = null;
       }
@@ -152,7 +160,7 @@ export class MoveDetector {
 
     this.capture.push(s);
     const start = this.capture[0].t;
-    if (this.smoothed < o.threshold * 0.4) this.quietSince ??= s.t;
+    if (this.smoothed < quietLevel) this.quietSince ??= s.t;
     else this.quietSince = null;
     const done =
       (this.quietSince !== null && s.t - this.quietSince >= o.quiet) || s.t - start >= o.maxDuration;

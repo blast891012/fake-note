@@ -22,8 +22,8 @@ import { PRESETS, type Preset } from '../lib/presets';
 const MOTION_DEBUG_KEY = 'fake-note:motion-debug';
 
 /**
- * Faint testing indicator while motion input listens: ○ waiting for stillness,
- * ● ready, digits read so far, and a brief red dot when a motion was ignored.
+ * Faint testing indicator while motion input listens: ○ settling (with the current
+ * motion level), ● ready, digits read so far, and a brief red dot when a motion was ignored.
  */
 function MotionIndicator({ status }: { status: MotionStatus }) {
   const [flash, setFlash] = useState(false);
@@ -38,9 +38,11 @@ function MotionIndicator({ status }: { status: MotionStatus }) {
   useEffect(() => () => window.clearTimeout(flashTimer.current), []);
   const dot = status.kind === 'waiting' || status.kind === 'ignored' ? '○' : '●';
   const [a, b] = status.digits;
+  const level = status.kind === 'waiting' && status.level !== undefined ? ` ${status.level.toFixed(2)}` : '';
   return (
     <div className={`motion-indicator ${flash ? 'ignored' : ''}`} aria-hidden="true">
       {flash ? '●' : dot} {a ?? '_'} {b ?? '_'}
+      {level}
     </div>
   );
 }

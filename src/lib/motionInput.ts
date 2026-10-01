@@ -35,9 +35,16 @@ export function requestMotionPermission(): Promise<boolean> {
   );
 }
 
-/** Stillness needed before a gesture counts: after starting, and after an ignored (tilted) motion. */
-const STILL_FOR = 0.5;
-const STILL_LIMIT = 0.35;
+/**
+ * Before a gesture counts (after starting, and after an ignored tilted motion) the phone
+ * should settle: smoothed motion under STILL_LIMIT for STILL_FOR seconds. A hand-held or
+ * face-down phone may never be perfectly still, so after MAX_WAIT it is ready anyway as
+ * long as it isn't in the middle of a bigger motion (smoothed level under BUSY_LIMIT).
+ */
+const STILL_FOR = 0.3;
+const STILL_LIMIT = 0.5;
+const MAX_WAIT = 1.0;
+const BUSY_LIMIT = 1.0;
 
 /**
  * Reads `count` gestures (push toward 1–4/6–9, lift and set down = 5) and calls `onDone`
@@ -47,7 +54,7 @@ const STILL_LIMIT = 0.35;
  */
 /** Progress reports while listening, for the optional debug indicator. */
 export type MotionStatus =
-  | { kind: 'waiting'; digits: number[] } // waiting for the phone to be still
+  | { kind: 'waiting'; digits: number[]; level?: number } // settling; level = smoothed motion (m/s²)
   | { kind: 'ready'; digits: number[] } // ready for the next gesture
   | { kind: 'ignored'; digits: number[] }; // a tilted motion (flip / pick-up) was ignored
 
@@ -58,10 +65,15 @@ export function listenForDigits(
 ): () => void {
   const cals: Record<Facing, Calibration> = { ...DEFAULT_CALIBRATIONS, ...load(CAL_KEY, {}) };
   const detector = new MoveDetector({ threshold: load(THRESHOLD_KEY, 0.8) });
+  let noiseSum = 0; // background shake while settling: running sum / count of the level
+  let noiseCount = 0;
   const gravity = { x: 0, y: 0, z: 0 };
   const digits: number[] = [];
   let ready = false;
   let stillSince: number | null = null;
+  let waitingSince: number | null = null;
+  let level = 0; // smoothed motion magnitude (m/s²)
+  let lastReport = 0;
   let stopped = false;
 
   const onMotion = (e: DeviceMotionEvent) => {
@@ -79,15 +91,31 @@ export function listenForDigits(
     const az = lin?.z ?? (g?.z ?? 0) - gravity.z;
     const gz = g?.z ?? gravity.z;
 
+    level = 0.8 * level + 0.2 * Math.hypot(ax, ay, az);
     if (!ready) {
-      if (Math.hypot(ax, ay, az) < STILL_LIMIT) {
-        stillSince ??= t;
-        if (t - stillSince >= STILL_FOR) {
-          ready = true;
-          detector.reset();
-          onStatus?.({ kind: 'ready', digits: [...digits] });
-        }
-      } else stillSince = null;
+      if (waitingSince === null) {
+        noiseSum = 0;
+        noiseCount = 0;
+      }
+      waitingSince ??= t;
+      noiseSum += Math.hypot(ax, ay, az);
+      noiseCount++;
+      if (level < STILL_LIMIT) stillSince ??= t;
+      else stillSince = null;
+      const settled = stillSince !== null && t - stillSince >= STILL_FOR;
+      const waitedEnough = t - waitingSince >= MAX_WAIT && level < BUSY_LIMIT;
+      if (settled || waitedEnough) {
+        ready = true;
+        waitingSince = null;
+        detector.reset();
+        // Gestures must stand out from however much the phone shakes right now.
+        const noise = Math.max(noiseSum / Math.max(1, noiseCount), level);
+        detector.options.noiseFloor = Math.min(noise, BUSY_LIMIT);
+        onStatus?.({ kind: 'ready', digits: [...digits] });
+      } else if (t - lastReport > 0.2) {
+        lastReport = t;
+        onStatus?.({ kind: 'waiting', digits: [...digits], level });
+      }
       return;
     }
 
@@ -99,6 +127,7 @@ export function listenForDigits(
       // Flipped or picked up: not a digit. Wait until the phone is still again.
       ready = false;
       stillSince = null;
+      waitingSince = null;
       onStatus?.({ kind: 'ignored', digits: [...digits] });
       return;
     }
