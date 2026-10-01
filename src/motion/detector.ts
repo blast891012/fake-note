@@ -39,10 +39,46 @@ export interface Calibration {
 }
 
 /**
- * Lying face-down with the top edge pointing away from you: the device y axis points
- * forward and the device x axis points to your left.
+ * Textbook axes for a phone lying face-down with the top edge pointing away from you:
+ * the device y axis points forward and the device x axis points to your left.
  */
-export const DEFAULT_CALIBRATION: Calibration = { forward: { x: 0, y: 1 }, right: { x: -1, y: 0 } };
+export const FACE_DOWN_TOP_AWAY: Calibration = { forward: { x: 0, y: 1 }, right: { x: -1, y: 0 } };
+
+export type Facing = 'up' | 'down';
+
+/**
+ * The same table directions for a phone flipped over its long edge (top still pointing
+ * away): forward/back stay on the device y axis, but the device x axis now points the
+ * other way, so every x component changes sign.
+ */
+export function flipCalibration(cal: Calibration): Calibration {
+  return {
+    forward: { x: -cal.forward.x, y: cal.forward.y },
+    right: { x: -cal.right.x, y: cal.right.y },
+  };
+}
+
+/** Measured on the performer's iPhone lying screen-up with its top edge pointing away. */
+const MEASURED_SCREEN_UP: Calibration = {
+  forward: { x: 0.04, y: -1.0 },
+  right: { x: -0.99, y: -0.11 },
+};
+
+/** Built-in calibration for each way the phone can lie; face-down is derived from face-up. */
+export const DEFAULT_CALIBRATIONS: Record<Facing, Calibration> = {
+  up: MEASURED_SCREEN_UP,
+  down: flipCalibration(MEASURED_SCREEN_UP),
+};
+
+/**
+ * Which way a flat phone lies, from gravity along the device z axis. iOS reports about
+ * −9.8 m/s² with the screen up and +9.8 with the screen down; null when not flat.
+ */
+export function facingFromGravityZ(z: number): Facing | null {
+  if (z < -4) return 'up';
+  if (z > 4) return 'down';
+  return null;
+}
 
 export interface DetectorOptions {
   /** Smoothed horizontal acceleration (m/s²) that starts a push. */
