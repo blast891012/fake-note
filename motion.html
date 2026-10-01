@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="theme-color" content="#f2f2f7" />
+    <title>Motion Test</title>
+  </head>
+  <body>
+    <main class="motion">
+      <h1>移動偵測測試</h1>
+      <div class="status" id="status">尚未啟動</div>
+
+      <div class="grid" id="grid"></div>
+
+      <div class="buttons">
+        <button id="start" class="primary">開始（允許動作權限）</button>
+        <button id="arm" class="primary" disabled>待命 / 再測一次</button>
+      </div>
+
+      <section class="card">
+        <h2>使用方式</h2>
+        <ol>
+          <li>按「開始」，在 iPhone 跳出的視窗按允許。</li>
+          <li>按「待命」，把手機<b>背面朝上、頂端朝外</b>平放在桌上，保持靜止約 1 秒。</li>
+          <li>從 5 的位置把手機<b>乾脆地推一格</b>到 1–9 任一格，推動時不要轉動手機。</li>
+          <li>翻過來看結果。結果會鎖定，翻面不會改變它。</li>
+        </ol>
+      </section>
+
+      <section class="card">
+        <h2>校正（建議先做）</h2>
+        <p class="hint">依照你擺手機的方式，告訴程式哪裡是「2（往前）」和「6（往右）」。按下後跟上面一樣平放、靜止，再推一格。</p>
+        <div class="buttons">
+          <button id="cal2">校正：往 2 推</button>
+          <button id="cal6">校正：往 6 推</button>
+          <button id="calReset">清除校正</button>
+        </div>
+        <div class="hint" id="calInfo"></div>
+      </section>
+
+      <section class="card">
+        <h2>靈敏度</h2>
+        <label class="slider">
+          觸發門檻 <span id="thresholdValue"></span> m/s²
+          <input id="threshold" type="range" min="0.3" max="3" step="0.1" />
+        </label>
+        <p class="hint">數字越小越敏感。常誤判或手放上去就觸發 → 調高；推了沒反應 → 調低。</p>
+        <label class="check"><input id="requireFlat" type="checkbox" checked /> 必須平放靜止才進入待命</label>
+      </section>
+
+      <section class="card">
+        <h2>即時數值</h2>
+        <pre id="live">—</pre>
+        <h2>上一次推動</h2>
+        <pre id="last">—</pre>
+        <canvas id="trace" width="640" height="220"></canvas>
+        <p class="hint">藍線：往右（6）方向的加速度，紅線：往前（2）方向的加速度。</p>
+      </section>
+
+      <section class="card">
+        <h2>紀錄</h2>
+        <ol id="log" class="log"></ol>
+      </section>
+    </main>
+    <script type="module" src="/src/motion/main.ts"></script>
+  </body>
+</html>
