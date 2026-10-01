@@ -45,7 +45,17 @@ const STILL_LIMIT = 0.35;
  * calibration for the way the phone faces at that moment, and tilted motions (flipping
  * the phone over, picking it up) are ignored. Returns a function that stops listening.
  */
-export function listenForDigits(count: number, onDone: (digits: number[]) => void): () => void {
+/** Progress reports while listening, for the optional debug indicator. */
+export type MotionStatus =
+  | { kind: 'waiting'; digits: number[] } // waiting for the phone to be still
+  | { kind: 'ready'; digits: number[] } // ready for the next gesture
+  | { kind: 'ignored'; digits: number[] }; // a tilted motion (flip / pick-up) was ignored
+
+export function listenForDigits(
+  count: number,
+  onDone: (digits: number[]) => void,
+  onStatus?: (status: MotionStatus) => void,
+): () => void {
   const cals: Record<Facing, Calibration> = { ...DEFAULT_CALIBRATIONS, ...load(CAL_KEY, {}) };
   const detector = new MoveDetector({ threshold: load(THRESHOLD_KEY, 0.8) });
   const gravity = { x: 0, y: 0, z: 0 };
@@ -75,6 +85,7 @@ export function listenForDigits(count: number, onDone: (digits: number[]) => voi
         if (t - stillSince >= STILL_FOR) {
           ready = true;
           detector.reset();
+          onStatus?.({ kind: 'ready', digits: [...digits] });
         }
       } else stillSince = null;
       return;
@@ -88,13 +99,14 @@ export function listenForDigits(count: number, onDone: (digits: number[]) => voi
       // Flipped or picked up: not a digit. Wait until the phone is still again.
       ready = false;
       stillSince = null;
+      onStatus?.({ kind: 'ignored', digits: [...digits] });
       return;
     }
     digits.push(cell);
     if (digits.length >= count) {
       stop();
       onDone(digits);
-    }
+    } else onStatus?.({ kind: 'ready', digits: [...digits] });
   };
 
   const stop = () => {
@@ -102,5 +114,6 @@ export function listenForDigits(count: number, onDone: (digits: number[]) => voi
     window.removeEventListener('devicemotion', onMotion);
   };
   window.addEventListener('devicemotion', onMotion);
+  onStatus?.({ kind: 'waiting', digits: [] });
   return stop;
 }

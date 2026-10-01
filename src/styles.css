@@ -1368,3 +1368,21 @@ textarea {
   z-index: 9;
   -webkit-touch-callout: none;
 }
+
+/* Motion Debug: tiny, pale status at the top centre (testing aid). */
+.motion-indicator {
+  position: absolute;
+  top: calc(var(--safe-top) + 24px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 12;
+  font-size: 11px;
+  letter-spacing: 2px;
+  color: var(--tertiary);
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+  white-space: pre;
+}
+.motion-indicator.ignored {
+  color: rgba(255, 59, 48, 0.55);
+}
