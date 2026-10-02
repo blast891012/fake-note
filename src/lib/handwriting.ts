@@ -64,6 +64,61 @@ const DIGITS: Record<string, { w: number; strokes: Pt[][] }> = {
   },
 };
 
+/** Points around a circle (a hand-drawn loop), closed. */
+function loop(cx: number, cy: number, r: number, start = -90): Pt[] {
+  const pts: Pt[] = [];
+  for (let i = 0; i <= 12; i++) {
+    const a = ((start + i * 30) * Math.PI) / 180;
+    pts.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r]);
+  }
+  return pts;
+}
+
+/** Card rank A and the four suits, drawn like the digits above. */
+const CARD_GLYPHS: Record<string, { w: number; strokes: Pt[][] }> = {
+  A: {
+    w: 92,
+    strokes: [
+      [[4, 168], [18, 120], [32, 70], [46, 4], [60, 70], [74, 120], [90, 168]],
+      [[22, 112], [46, 109], [72, 112]],
+    ],
+  },
+  '♥': {
+    w: 110,
+    strokes: [[
+      [55, 58], [48, 38], [35, 28], [18, 31], [6, 48], [8, 72], [25, 100], [55, 150],
+      [85, 100], [102, 72], [104, 48], [92, 31], [75, 28], [62, 38], [55, 58],
+    ]],
+  },
+  '♦': {
+    w: 92,
+    strokes: [[
+      [46, 12], [58, 32], [71, 53], [81, 69], [90, 85], [80, 101], [70, 117], [58, 137], [46, 158],
+      [34, 137], [22, 117], [12, 101], [2, 85], [11, 69], [21, 53], [33, 32], [46, 12],
+    ]],
+  },
+  '♠': {
+    w: 110,
+    strokes: [
+      [
+        [55, 108], [48, 122], [35, 130], [18, 126], [6, 110], [8, 86], [25, 60], [55, 10],
+        [85, 60], [102, 86], [104, 110], [92, 126], [75, 130], [62, 122], [55, 108],
+      ],
+      [[55, 112], [49, 138], [40, 162], [70, 162], [61, 138], [55, 112]],
+    ],
+  },
+  '♣': {
+    w: 112,
+    strokes: [
+      loop(56, 40, 24),
+      loop(27, 92, 24, 0),
+      loop(85, 92, 24, 180),
+      [[56, 100], [50, 136], [41, 162], [71, 162], [62, 136], [56, 100]],
+    ],
+  },
+};
+Object.assign(DIGITS, CARD_GLYPHS);
+
 const rand = (a: number) => (Math.random() * 2 - 1) * a;
 
 /** Catmull-Rom interpolation so strokes come out as smooth, dense point lists. */
@@ -86,7 +141,7 @@ function smooth(points: Pt[], steps = 8): Pt[] {
 }
 
 /**
- * Builds pen strokes that write `text` (digits only) centred horizontally at
+ * Builds pen strokes that write `text` (digits, A and the suits ♠♥♦♣) centred horizontally at
  * `centerX`, with the digits' vertical centre at `centerY`. Every call varies
  * slightly so it never looks machine-made.
  */

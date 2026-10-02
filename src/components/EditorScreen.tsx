@@ -19,6 +19,12 @@ import {
   DEFAULT_VERTICAL_GAIN,
   getMotionThreshold,
   getVerticalGain,
+  getMotionMode,
+  setMotionMode,
+  cardClassifier,
+  rankLabel,
+  SUITS,
+  type MotionMode,
   listenForDigits,
   requestMotionPermission,
   setMotionThreshold,
@@ -35,7 +41,7 @@ const MOTION_DEBUG_KEY = 'fake-note:motion-debug';
  * Faint testing indicator while motion input listens: ○ settling (with the current
  * motion level), ● ready, digits read so far, and a brief red dot when a motion was ignored.
  */
-function MotionIndicator({ status }: { status: MotionStatus }) {
+function MotionIndicator({ status, card }: { status: MotionStatus; card?: boolean }) {
   const [flash, setFlash] = useState(false);
   const flashTimer = useRef<number>();
   useEffect(() => {
@@ -47,7 +53,9 @@ function MotionIndicator({ status }: { status: MotionStatus }) {
   }, [status]);
   useEffect(() => () => window.clearTimeout(flashTimer.current), []);
   const dot = status.kind === 'waiting' || status.kind === 'ignored' ? '○' : '●';
-  const [a, b] = status.digits;
+  const [d1, d2] = status.digits;
+  const a = d1 === undefined ? undefined : card ? SUITS[d1] : d1;
+  const b = d2 === undefined ? undefined : card ? rankLabel(d2) : d2;
   const level =
     status.kind === 'waiting' && status.level !== undefined
       ? ` ${status.level.toFixed(2)}`
@@ -419,14 +427,15 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
   };
   const endPress = () => window.clearTimeout(pressTimer.current);
 
-  const performMagic = (n: number) => {
+  /** Writes `text` (digits, A, ♠♥♦♣) into the note as mid-screen handwriting, in view mode. */
+  const writeHandwriting = (text: string) => {
     setPicker(false);
     noFocusUntil.current = Date.now() + 800;
     pendingFocus.current = null;
     (document.activeElement as HTMLElement | null)?.blur();
     const w = window.innerWidth;
     const contentTop = scrollRef.current ? parseFloat(getComputedStyle(scrollRef.current).paddingTop) || 0 : 0;
-    const strokes = handwrittenNumber(String(n), w / 2, window.innerHeight * 0.47 - contentTop, Math.min(1.1, w / 393));
+    const strokes = handwrittenNumber(text, w / 2, window.innerHeight * 0.47 - contentTop, Math.min(1.1, w / 393));
     const out = exportDrawing(strokes, w, false);
     if (out) {
       const block: DrawingBlock = { id: uid(), type: 'drawing', strokes, canvasWidth: w, fullCanvas: true, ...out };
@@ -434,6 +443,10 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
       if (hasContent) insertMedia([block], false);
       else commit([block, textBlock()]);
     }
+  };
+
+  const performMagic = (n: number) => {
+    writeHandwriting(String(n));
     // The forced note is changed later, when it is opened from the list; the first swipe
     // on the list before that picks the arithmetic (see NotesListScreen / App).
     nav.pendingTrick.current = { a: Math.floor(n / 10), b: n % 10, dir: null };
@@ -476,6 +489,9 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
   const stopMotion = useRef<(() => void) | null>(null);
   const performMagicRef = useRef(performMagic);
   performMagicRef.current = performMagic;
+  const writeHandwritingRef = useRef(writeHandwriting);
+  writeHandwritingRef.current = writeHandwriting;
+  const [motionMode, setMotionModeState] = useState<MotionMode>(getMotionMode);
 
   const toggleMotionInput = () => {
     if (nav.motionInput) {
@@ -493,6 +509,8 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
     if (motionListening) return;
     (document.activeElement as HTMLElement | null)?.blur();
     setMotionListening(true);
+    const mode = getMotionMode();
+    setMotionModeState(mode);
     stopMotion.current = listenForDigits(
       2,
       ([a, b]) => {
@@ -500,9 +518,12 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
         setMotionListening(false);
         setMotionStatus(null);
         nav.setMotionInput(false); // one use, then off
-        performMagicRef.current(a * 10 + b);
+        // Card mode only writes the card: no forced note, no list-swipe arithmetic.
+        if (mode === 'card') writeHandwritingRef.current(`${SUITS[a]}${rankLabel(b)}`);
+        else performMagicRef.current(a * 10 + b);
       },
       setMotionStatus,
+      mode === 'card' ? cardClassifier : undefined,
     );
   };
 
@@ -529,6 +550,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
           checked: nav.motionInput,
           onSelect: toggleMotionInput,
         },
+        modeItem(),
         {
           label: 'Motion Debug',
           detail: motionDebug ? 'On · faint status at the top' : 'Off',
@@ -563,6 +585,25 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
         onSelect: () => setTemplateForm({ preset }),
       })),
     ]);
+  };
+
+  /** Long-press menu entry: what Motion Input reads (two digits, or a playing card). */
+  const modeItem = (): MenuItem => {
+    const current = getMotionMode();
+    const pick = (m: MotionMode) => () => {
+      setMotionMode(m);
+      setMotionModeState(m);
+    };
+    return {
+      label: 'Motion Mode',
+      detail: current === 'card' ? 'Card · suit, then 1–9' : 'Number · two digits',
+      submenu: [
+        [
+          { label: 'Number', detail: 'Two digits 11–99 (forced note)', checked: current === 'number', onSelect: pick('number') },
+          { label: 'Card', detail: '2 ♠ · 4 ♥ · 6 ♣ · 8 ♦, then 1–9 (1 = A)', checked: current === 'card', onSelect: pick('card') },
+        ],
+      ],
+    };
   };
 
   /** Long-press menu entry: pick the motion trigger level (lower = more sensitive). */
@@ -850,7 +891,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
         onPointerCancel={endPress}
         onContextMenu={(e) => e.preventDefault()}
       />
-      {motionDebug && motionStatus && <MotionIndicator status={motionStatus} />}
+      {motionDebug && motionStatus && <MotionIndicator status={motionStatus} card={motionMode === 'card'} />}
       {nav.motionInput && (
         // While armed, a tap on the note starts motion input instead of editing.
         <div className="motion-tap" onClick={startMotion} />

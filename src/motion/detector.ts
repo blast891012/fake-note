@@ -275,3 +275,20 @@ export function gestureCell(ev: MoveEvent, cal: Calibration): number | null {
   if (ev.peakVerticalSpeed * (ev.verticalGain ?? 1) > ev.peakSpeed) return 5;
   return cellFor(ev.peakV, cal);
 }
+
+/** How far (degrees) a push may stray from straight up/down/left/right and still count. */
+export const STRAIGHT_TOLERANCE = 35;
+
+/**
+ * Only straight pushes: 2 (forward), 4 (left), 6 (right) or 8 (back). Returns null for
+ * anything else — near a diagonal, a lift (5), or a tilted motion — so it can be redone.
+ */
+export function straightCell(ev: MoveEvent, cal: Calibration, tolerance = STRAIGHT_TOLERANCE): number | null {
+  if (gestureCell(ev, cal) === null || gestureCell(ev, cal) === 5) return null;
+  const angle = tableAngle(ev.peakV, cal);
+  const targets: [number, number][] = [[0, 6], [90, 2], [180, 4], [-180, 4], [-90, 8]];
+  for (const [deg, cell] of targets) {
+    if (Math.abs(angle - deg) <= tolerance) return cell;
+  }
+  return null;
+}

@@ -4,8 +4,10 @@ import {
   MoveDetector,
   facingFromGravityZ,
   gestureCell,
+  straightCell,
   type Calibration,
   type Facing,
+  type MoveEvent,
 } from '../motion/detector';
 
 // Shared with the /motion.html test page (same origin), so its calibration and
@@ -37,6 +39,35 @@ export function setMotionThreshold(value: number) {
     /* private mode: not saved */
   }
 }
+
+/**
+ * What two motion gestures mean: "number" = two digits (11–99, the secret number trick);
+ * "card" = a suit (straight push: 2 ♠, 4 ♥, 6 ♣, 8 ♦) then a rank 1–9 (1 = A).
+ */
+export type MotionMode = 'number' | 'card';
+const MODE_KEY = 'fake-note:motion-mode';
+
+export function getMotionMode(): MotionMode {
+  return load<MotionMode>(MODE_KEY, 'number') === 'card' ? 'card' : 'number';
+}
+
+export function setMotionMode(mode: MotionMode) {
+  try {
+    localStorage.setItem(MODE_KEY, JSON.stringify(mode));
+  } catch {
+    /* private mode: not saved */
+  }
+}
+
+export const SUITS: Record<number, string> = { 2: '♠', 4: '♥', 6: '♣', 8: '♦' };
+export const rankLabel = (n: number) => (n === 1 ? 'A' : String(n));
+
+/** Reads a gesture as a cell (1–9), or null to ignore it and wait for a redo. */
+export type GestureClassifier = (ev: MoveEvent, cal: Calibration, index: number) => number | null;
+
+/** Card mode: the first gesture must be a straight push (a suit), the second any cell. */
+export const cardClassifier: GestureClassifier = (ev, cal, index) =>
+  index === 0 ? straightCell(ev, cal) : gestureCell(ev, cal);
 
 /** Boost for vertical motion (lift = 5): higher makes 5 easier to trigger. */
 export { DEFAULT_VERTICAL_GAIN };
@@ -94,6 +125,7 @@ export function listenForDigits(
   count: number,
   onDone: (digits: number[]) => void,
   onStatus?: (status: MotionStatus) => void,
+  classify: GestureClassifier = (ev, cal) => gestureCell(ev, cal),
 ): () => void {
   const cals: Record<Facing, Calibration> = { ...DEFAULT_CALIBRATIONS, ...load(CAL_KEY, {}) };
   const detector = new MoveDetector({ threshold: getMotionThreshold(), verticalGain: getVerticalGain() });
@@ -162,9 +194,10 @@ export function listenForDigits(
       return;
     }
     const facing = facingFromGravityZ(ev.trace[0]?.gz ?? gz);
-    const cell = facing ? gestureCell(ev, cals[facing]) : null;
+    const cell = facing ? classify(ev, cals[facing], digits.length) : null;
     if (cell === null) {
-      // Flipped or picked up: not a digit. Wait until the phone is still again.
+      // Flipped, picked up, or not an accepted direction: not a digit. Wait until the
+      // phone is still again, then the gesture can be redone.
       ready = false;
       stillSince = null;
       waitingSince = null;
