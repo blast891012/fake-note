@@ -1,5 +1,5 @@
 // Quick self-check: node --experimental-strip-types src/motion/detector.test.ts
-import { DEFAULT_CALIBRATIONS, FACE_DOWN_TOP_AWAY, MoveDetector, cellFor, gestureCell, type MoveEvent, type Sample } from './detector.ts';
+import { DEFAULT_CALIBRATIONS, FACE_DOWN_TOP_AWAY, MoveDetector, cellFor, gestureCell, straightCell, type MoveEvent, type Sample } from './detector.ts';
 
 /** A 0.35 s push along (dx, dy) in device axes: accelerate, then decelerate, at 60 Hz. */
 function push(dx: number, dy: number, peak = 2.5, noise = 0.05): Sample[] {
@@ -108,6 +108,36 @@ for (const [name, got, want] of checks) {
   const ok = JSON.stringify(got) === '[2]';
   if (!ok) failed++;
   console.log(`${ok ? 'ok  ' : 'FAIL'} shaky phone: shake + push forward → ${JSON.stringify(got)} (want [2])`);
+}
+
+// Card suits: only straight pushes count (±35°); diagonals and lifts are rejected.
+{
+  const straight = (dx: number, dy: number, dz = 0): (number | null)[] => {
+    const d = new MoveDetector();
+    const out: (number | null)[] = [];
+    for (const smp of gesture(dx, dy, dz)) {
+      const ev = d.push(smp);
+      if (ev) out.push(straightCell(ev, cal));
+    }
+    return out;
+  };
+  const rad = (deg: number) => (deg * Math.PI) / 180;
+  // Device vector for a table angle with FACE_DOWN_TOP_AWAY (right = −x, forward = +y).
+  const at = (deg: number): [number, number] => [-Math.cos(rad(deg)), Math.sin(rad(deg))];
+  const suitChecks: [string, (number | null)[], (number | null)[]][] = [
+    ['straight forward → 2', straight(...at(90)), [2]],
+    ['straight left → 4', straight(...at(180)), [4]],
+    ['straight right → 6', straight(...at(0)), [6]],
+    ['straight back → 8', straight(...at(-90)), [8]],
+    ['30° off forward still → 2', straight(...at(120)), [2]],
+    ['diagonal (45°) → rejected', straight(...at(45)), [null]],
+    ['lift (5) → rejected', straight(0, 0, 1), [null]],
+  ];
+  for (const [name, got, want] of suitChecks) {
+    const ok = JSON.stringify(got) === JSON.stringify(want);
+    if (!ok) failed++;
+    console.log(`${ok ? 'ok  ' : 'FAIL'} ${name} → ${JSON.stringify(got)}`);
+  }
 }
 
 // Pure noise must not trigger.
