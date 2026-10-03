@@ -6,10 +6,11 @@ export default defineConfig({
   plugins: [react()],
   build: {
     rollupOptions: {
-      // The Notes app, plus a standalone motion-detection test page at /motion.html.
+      // The Notes app, plus standalone motion pages: /motion.html (test) and /practice.html (practice).
       input: {
         main: resolve(__dirname, 'index.html'),
         motion: resolve(__dirname, 'motion.html'),
+        practice: resolve(__dirname, 'practice.html'),
       },
     },
   },

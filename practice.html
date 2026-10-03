@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="theme-color" content="#f2f2f7" />
+    <title>Motion Practice</title>
+  </head>
+  <body>
+    <main class="practice">
+      <h1>方向練習</h1>
+
+      <section class="target-card">
+        <div class="target-label">目標</div>
+        <div class="target" id="target">–</div>
+        <div class="status" id="status">按「開始」</div>
+      </section>
+
+      <div class="grid" id="grid"></div>
+
+      <div class="buttons">
+        <button id="start" class="primary">開始</button>
+        <button id="skip" disabled>跳過這題</button>
+      </div>
+
+      <section class="card">
+        <h2>成績</h2>
+        <div class="stats" id="stats"></div>
+        <table class="per-target">
+          <thead><tr><th>目標</th><th>次數</th><th>正確率</th><th>最常被讀成</th></tr></thead>
+          <tbody id="perTarget"></tbody>
+        </table>
+        <button id="reset" class="small">重設成績</button>
+      </section>
+
+      <section class="card">
+        <h2>設定</h2>
+        <label class="row">練習內容
+          <select id="mode">
+            <option value="all">數字 1–9</option>
+            <option value="no5">數字（不含 5）</option>
+            <option value="suits">花色（2 ♠ · 4 ♥ · 6 ♣ · 8 ♦）</option>
+          </select>
+        </label>
+        <label class="row">唸出目標
+          <input id="voice" type="checkbox" checked />
+        </label>
+        <label class="row">對錯音效
+          <input id="beep" type="checkbox" checked />
+        </label>
+        <label class="row">下一題間隔
+          <select id="delay">
+            <option value="800">0.8 秒</option>
+            <option value="1500" selected>1.5 秒</option>
+            <option value="2500">2.5 秒</option>
+          </select>
+        </label>
+        <label class="row">動作靈敏度
+          <select id="threshold"></select>
+        </label>
+        <label class="row">Lift (5) Boost
+          <select id="gain"></select>
+        </label>
+        <p class="hint">靈敏度、Lift (5) Boost 與校正值跟備忘錄的 Motion Input 共用；校正請到 <a href="/motion.html">/motion.html</a>。</p>
+      </section>
+
+      <section class="card">
+        <h2>怎麼練習</h2>
+        <ol>
+          <li>按「開始」並允許動作權限。</li>
+          <li>手機平放（螢幕朝上或背面朝上、頂端朝外），或拿在手上保持水平。</li>
+          <li>聽到或看到目標後，推往那一格（1–4、6–9），5 是原地上下。</li>
+          <li>高音 = 正確，低音 = 錯誤，接著會自動出下一題。背面朝上練習時不用看螢幕。</li>
+        </ol>
+      </section>
+    </main>
+    <script type="module" src="/src/practice/main.ts"></script>
+  </body>
+</html>
