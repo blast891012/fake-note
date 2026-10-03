@@ -1389,3 +1389,23 @@ textarea {
 .motion-indicator.ignored {
   color: rgba(255, 59, 48, 0.55);
 }
+
+/* Hidden Motion Input switch: the empty gap between the tool pill and the compose button. */
+.quick-motion {
+  flex: 1;
+  align-self: stretch;
+  min-height: 48px;
+  position: relative;
+  -webkit-touch-callout: none;
+}
+.quick-motion-dot {
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  width: 4px;
+  height: 4px;
+  margin-top: -2px;
+  border-radius: 50%;
+  background: var(--tertiary);
+  animation: fade-in 0.3s;
+}
