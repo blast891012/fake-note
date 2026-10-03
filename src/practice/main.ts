@@ -1,6 +1,8 @@
 import './practice.css';
 import {
   cardClassifier,
+  GAIN_LEVELS,
+  THRESHOLD_LEVELS,
   getMotionThreshold,
   getVerticalGain,
   listenForDigits,
@@ -76,8 +78,8 @@ function fillSelect(sel: HTMLSelectElement, values: number[], current: number, l
   sel.innerHTML = list.map((v) => `<option value="${v}">${label(v)}</option>`).join('');
   sel.value = String(list.find((v) => Math.abs(v - current) < 0.01));
 }
-fillSelect(thresholdSel, [0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.2, 1.5], getMotionThreshold(), (v) => `${v.toFixed(1)} m/s²${v === 0.8 ? '（預設）' : ''}`);
-fillSelect(gainSel, [1, 1.25, 1.5, 1.75, 2, 2.5], getVerticalGain(), (v) => `×${v}${v === 1.5 ? '（預設）' : ''}`);
+fillSelect(thresholdSel, THRESHOLD_LEVELS, getMotionThreshold(), (v) => `${v.toFixed(1)} m/s²${v === 0.8 ? '（預設）' : ''}`);
+fillSelect(gainSel, GAIN_LEVELS, getVerticalGain(), (v) => `×${v}${v === 1.5 ? '（預設）' : ''}`);
 
 function savePrefs() {
   prefs.mode = modeSel.value as PracticeMode;
