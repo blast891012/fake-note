@@ -980,6 +980,16 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
             <Markup size={27} />
           </button>
         </div>
+        {/* Hidden quick switch for Motion Input in the empty gap; a faint dot shows it is on. */}
+        <button
+          className="quick-motion"
+          aria-hidden="true"
+          tabIndex={-1}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={toggleMotionInput}
+        >
+          {nav.motionInput && <span className="quick-motion-dot" />}
+        </button>
         <GlassButton label="New Note" className={`bar-circle ${isNoteEmpty(note) ? 'dim' : ''}`} onClick={compose}>
           <Compose size={26} />
         </GlassButton>
