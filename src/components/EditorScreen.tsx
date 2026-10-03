@@ -17,6 +17,8 @@ import { useKeyboardInset } from '../lib/useKeyboardInset';
 import {
   DEFAULT_MOTION_THRESHOLD,
   DEFAULT_VERTICAL_GAIN,
+  GAIN_LEVELS,
+  THRESHOLD_LEVELS,
   getMotionThreshold,
   getVerticalGain,
   getMotionMode,
@@ -609,7 +611,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
   /** Long-press menu entry: pick the motion trigger level (lower = more sensitive). */
   const sensitivityItem = (): MenuItem => {
     const current = getMotionThreshold();
-    const levels = [0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.2, 1.5];
+    const levels = [...THRESHOLD_LEVELS];
     if (!levels.some((l) => Math.abs(l - current) < 0.01)) levels.push(current);
     levels.sort((a, b) => a - b);
     const note = (l: number) =>
@@ -640,7 +642,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
   /** Long-press menu entry: how strongly vertical motion (lift = 5) is boosted. */
   const liftBoostItem = (): MenuItem => {
     const current = getVerticalGain();
-    const levels = [1.0, 1.25, 1.5, 1.75, 2.0, 2.5];
+    const levels = [...GAIN_LEVELS];
     if (!levels.some((l) => Math.abs(l - current) < 0.01)) levels.push(current);
     levels.sort((a, b) => a - b);
     const note = (l: number) =>
@@ -648,9 +650,11 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
         ? 'Default'
         : l === 1
           ? 'Same as other digits'
-          : l === levels[levels.length - 1]
-            ? '5 easiest'
-            : undefined;
+          : l === levels[0]
+            ? '5 hardest'
+            : l === levels[levels.length - 1]
+              ? '5 easiest'
+              : undefined;
     return {
       label: 'Lift (5) Boost',
       detail: `×${current} · higher = 5 easier`,

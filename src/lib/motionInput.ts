@@ -28,6 +28,11 @@ function load<T>(key: string, fallback: T): T {
 /** Gesture trigger level (m/s²): lower is more sensitive. Shared with /motion.html. */
 export const DEFAULT_MOTION_THRESHOLD = 0.8;
 
+/** Choices offered for the trigger level (m/s²), shared by every settings UI. */
+export const THRESHOLD_LEVELS = [0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.2, 1.5, 2.0, 2.5, 3.0, 4.0];
+/** Choices offered for the lift (5) boost. */
+export const GAIN_LEVELS = [0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4];
+
 export function getMotionThreshold(): number {
   return load(THRESHOLD_KEY, DEFAULT_MOTION_THRESHOLD);
 }
