@@ -1407,5 +1407,5 @@ textarea {
   margin-top: -2px;
   border-radius: 50%;
   background: var(--tertiary);
-  animation: fade-in 0.3s;
+  animation: fade-in 0.2s;
 }
