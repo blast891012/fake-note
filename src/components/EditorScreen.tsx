@@ -495,6 +495,18 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
   writeHandwritingRef.current = writeHandwriting;
   const [motionMode, setMotionModeState] = useState<MotionMode>(getMotionMode);
 
+  // Faint confirmation dot in the bottom bar: shown for a second when Motion Input turns on.
+  const [quickDot, setQuickDot] = useState(false);
+  useEffect(() => {
+    if (!nav.motionInput) {
+      setQuickDot(false);
+      return;
+    }
+    setQuickDot(true);
+    const t = window.setTimeout(() => setQuickDot(false), 1000);
+    return () => window.clearTimeout(t);
+  }, [nav.motionInput]);
+
   const toggleMotionInput = () => {
     if (nav.motionInput) {
       nav.setMotionInput(false);
@@ -980,7 +992,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
             <Markup size={27} />
           </button>
         </div>
-        {/* Hidden quick switch for Motion Input in the empty gap; a faint dot shows it is on. */}
+        {/* Hidden quick switch for Motion Input in the empty gap; a faint dot briefly confirms it turned on. */}
         <button
           className="quick-motion"
           aria-hidden="true"
@@ -988,7 +1000,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
           onMouseDown={(e) => e.preventDefault()}
           onClick={toggleMotionInput}
         >
-          {nav.motionInput && <span className="quick-motion-dot" />}
+          {quickDot && <span className="quick-motion-dot" />}
         </button>
         <GlassButton label="New Note" className={`bar-circle ${isNoteEmpty(note) ? 'dim' : ''}`} onClick={compose}>
           <Compose size={26} />
