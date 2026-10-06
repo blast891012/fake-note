@@ -119,6 +119,45 @@ const CARD_GLYPHS: Record<string, { w: number; strokes: Pt[][] }> = {
 };
 Object.assign(DIGITS, CARD_GLYPHS);
 
+/** 不可能, in the same units (square, so write them at about half scale). */
+const HANZI: Record<string, { w: number; strokes: Pt[][] }> = {
+  不: {
+    w: 150,
+    strokes: [
+      [[8, 24], [75, 19], [142, 14]],
+      [[88, 22], [64, 66], [34, 104], [6, 128]],
+      [[72, 62], [73, 115], [74, 166]],
+      [[96, 84], [120, 100], [138, 120]],
+    ],
+  },
+  可: {
+    w: 150,
+    strokes: [
+      [[4, 22], [75, 19], [146, 16]],
+      [[24, 58], [25, 86], [26, 114]],
+      [[24, 58], [70, 55], [86, 56], [85, 84], [84, 110]],
+      [[26, 108], [56, 107], [84, 106]],
+      [[118, 20], [120, 90], [119, 158], [106, 166], [92, 156]],
+    ],
+  },
+  能: {
+    w: 150,
+    strokes: [
+      [[38, 6], [26, 24], [14, 42], [36, 40], [60, 37]],
+      [[48, 24], [56, 34], [62, 44]],
+      [[16, 62], [16, 116], [8, 164]],
+      [[16, 62], [56, 60], [56, 110], [55, 152], [46, 164], [38, 158]],
+      [[18, 92], [36, 91], [54, 90]],
+      [[18, 120], [36, 119], [54, 118]],
+      [[126, 10], [106, 24], [86, 36]],
+      [[88, 4], [88, 40], [88, 62], [98, 72], [124, 71], [140, 68], [142, 56]],
+      [[128, 92], [108, 106], [86, 118]],
+      [[88, 84], [88, 120], [88, 148], [98, 160], [126, 159], [142, 156], [146, 142]],
+    ],
+  },
+};
+Object.assign(DIGITS, HANZI);
+
 const rand = (a: number) => (Math.random() * 2 - 1) * a;
 
 /** Catmull-Rom interpolation so strokes come out as smooth, dense point lists. */
@@ -141,7 +180,7 @@ function smooth(points: Pt[], steps = 8): Pt[] {
 }
 
 /**
- * Builds pen strokes that write `text` (digits, A and the suits ♠♥♦♣) centred horizontally at
+ * Builds pen strokes that write `text` (digits, A, the suits ♠♥♦♣ and 不可能) centred horizontally at
  * `centerX`, with the digits' vertical centre at `centerY`. Every call varies
  * slightly so it never looks machine-made.
  */

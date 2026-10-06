@@ -429,26 +429,43 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
   };
   const endPress = () => window.clearTimeout(pressTimer.current);
 
-  /** Writes `text` (digits, A, ♠♥♦♣) into the note as mid-screen handwriting, in view mode. */
-  const writeHandwriting = (text: string) => {
+  /** A drawing block with `text` (digits, A, ♠♥♦♣, 不可能) handwritten mid-screen. */
+  const handwritingBlock = (text: string, scale = 1): DrawingBlock | null => {
     setPicker(false);
     noFocusUntil.current = Date.now() + 800;
     pendingFocus.current = null;
     (document.activeElement as HTMLElement | null)?.blur();
     const w = window.innerWidth;
     const contentTop = scrollRef.current ? parseFloat(getComputedStyle(scrollRef.current).paddingTop) || 0 : 0;
-    const strokes = handwrittenNumber(text, w / 2, window.innerHeight * 0.47 - contentTop, Math.min(1.1, w / 393));
+    const strokes = handwrittenNumber(text, w / 2, window.innerHeight * 0.47 - contentTop, Math.min(1.1, w / 393) * scale);
     const out = exportDrawing(strokes, w, false);
-    if (out) {
-      const block: DrawingBlock = { id: uid(), type: 'drawing', strokes, canvasWidth: w, fullCanvas: true, ...out };
-      const hasContent = blocks.some((b) => !isLine(b) || b.text.trim());
-      if (hasContent) insertMedia([block], false);
-      else commit([block, textBlock()]);
-    }
+    return out ? { id: uid(), type: 'drawing', strokes, canvasWidth: w, fullCanvas: true, ...out } : null;
   };
 
-  const performMagic = (n: number) => {
-    writeHandwriting(String(n));
+  /** Writes `text` into the note as mid-screen handwriting, in view mode. Returns the block id. */
+  const writeHandwriting = (text: string, scale = 1): string | null => {
+    const block = handwritingBlock(text, scale);
+    if (!block) return null;
+    const hasContent = blocks.some((b) => !isLine(b) || b.text.trim());
+    if (hasContent) insertMedia([block], false);
+    else commit([block, textBlock()]);
+    return block.id;
+  };
+
+  /** Swaps the handwriting in block `id` for `text`, in the same place (or writes it anew). */
+  const replaceHandwriting = (id: string | null, text: string) => {
+    const i = id ? blocks.findIndex((b) => b.id === id) : -1;
+    if (i < 0) {
+      writeHandwriting(text);
+      return;
+    }
+    const block = handwritingBlock(text);
+    if (block) commit([...blocks.slice(0, i), block, ...blocks.slice(i + 1)]);
+  };
+
+  const performMagic = (n: number, replaceId?: string | null) => {
+    if (replaceId !== undefined) replaceHandwriting(replaceId, String(n));
+    else writeHandwriting(String(n));
     // The forced note is changed later, when it is opened from the list; the first swipe
     // on the list before that picks the arithmetic (see NotesListScreen / App).
     nav.pendingTrick.current = { a: Math.floor(n / 10), b: n % 10, dir: null };
@@ -525,6 +542,8 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
     setMotionListening(true);
     const mode = getMotionMode();
     setMotionModeState(mode);
+    // Impossible mode: 「不可能」 appears now and turns into the number when both gestures are in.
+    const impossibleId = mode === 'impossible' ? writeHandwriting('不可能', 0.55) : null;
     stopMotion.current = listenForDigits(
       2,
       ([a, b]) => {
@@ -534,6 +553,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
         nav.setMotionInput(false); // one use, then off
         // Card mode only writes the card: no forced note, no list-swipe arithmetic.
         if (mode === 'card') writeHandwritingRef.current(`${SUITS[a]}${rankLabel(b)}`);
+        else if (mode === 'impossible') performMagicRef.current(a * 10 + b, impossibleId);
         else performMagicRef.current(a * 10 + b);
       },
       setMotionStatus,
@@ -610,10 +630,21 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
     };
     return {
       label: 'Motion Mode',
-      detail: current === 'card' ? 'Card · suit, then 1–9' : 'Number · two digits',
+      detail:
+        current === 'card'
+          ? 'Card · suit, then 1–9'
+          : current === 'impossible'
+            ? 'Impossible · 不可能 → two digits'
+            : 'Number · two digits',
       submenu: [
         [
           { label: 'Number', detail: 'Two digits 11–99 (forced note)', checked: current === 'number', onSelect: pick('number') },
+          {
+            label: 'Impossible',
+            detail: 'Shows 不可能, then the two digits',
+            checked: current === 'impossible',
+            onSelect: pick('impossible'),
+          },
           { label: 'Card', detail: '2 ♠ · 4 ♥ · 6 ♣ · 8 ♦, then 1–9 (1 = A)', checked: current === 'card', onSelect: pick('card') },
         ],
       ],
