@@ -542,8 +542,14 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
     setMotionListening(true);
     const mode = getMotionMode();
     setMotionModeState(mode);
-    // Impossible mode: 「不可能」 appears now and turns into the number when both gestures are in.
-    const impossibleId = mode === 'impossible' ? writeHandwriting('不可能', 0.55) : null;
+    // Impossible / Grid mode: 「不可能」 or a 1–9 keypad appears now and turns into the number
+    // when both gestures are in.
+    const placeholderId =
+      mode === 'impossible'
+        ? writeHandwriting('不可能', 0.55)
+        : mode === 'grid'
+          ? writeHandwriting('123\n456\n789', 0.45)
+          : null;
     stopMotion.current = listenForDigits(
       2,
       ([a, b]) => {
@@ -553,7 +559,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
         nav.setMotionInput(false); // one use, then off
         // Card mode only writes the card: no forced note, no list-swipe arithmetic.
         if (mode === 'card') writeHandwritingRef.current(`${SUITS[a]}${rankLabel(b)}`);
-        else if (mode === 'impossible') performMagicRef.current(a * 10 + b, impossibleId);
+        else if (mode === 'impossible' || mode === 'grid') performMagicRef.current(a * 10 + b, placeholderId);
         else performMagicRef.current(a * 10 + b);
       },
       setMotionStatus,
@@ -635,7 +641,9 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
           ? 'Card · suit, then 1–9'
           : current === 'impossible'
             ? 'Impossible · 不可能 → two digits'
-            : 'Number · two digits',
+            : current === 'grid'
+              ? 'Grid · 1–9 keypad → two digits'
+              : 'Number · two digits',
       submenu: [
         [
           { label: 'Number', detail: 'Two digits 11–99 (forced note)', checked: current === 'number', onSelect: pick('number') },
@@ -644,6 +652,12 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
             detail: 'Shows 不可能, then the two digits',
             checked: current === 'impossible',
             onSelect: pick('impossible'),
+          },
+          {
+            label: 'Grid',
+            detail: 'Shows 1–9 as a keypad, then the two digits',
+            checked: current === 'grid',
+            onSelect: pick('grid'),
           },
           { label: 'Card', detail: '2 ♠ · 4 ♥ · 6 ♣ · 8 ♦, then 1–9 (1 = A)', checked: current === 'card', onSelect: pick('card') },
         ],

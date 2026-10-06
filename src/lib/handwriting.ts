@@ -185,6 +185,7 @@ function smooth(points: Pt[], steps = 8): Pt[] {
  * slightly so it never looks machine-made.
  */
 export function handwrittenNumber(text: string, centerX: number, centerY: number, scale = 1): Stroke[] {
+  if (text.includes('\n')) return handwrittenGrid(text.split('\n'), centerX, centerY, scale);
   const gap = 42;
   const glyphs = [...text].map((c) => DIGITS[c]).filter(Boolean);
   const total = glyphs.reduce((sum, g) => sum + g.w, 0) + gap * Math.max(0, glyphs.length - 1);
@@ -206,5 +207,24 @@ export function handwrittenNumber(text: string, centerX: number, centerY: number
     }
     x += (g.w + gap) * scale;
   }
+  return strokes;
+}
+
+/**
+ * Rows of glyphs on an even grid (e.g. "123\n456\n789" as a keypad), each glyph centred in
+ * its cell so the columns line up despite the different widths.
+ */
+function handwrittenGrid(rows: string[], centerX: number, centerY: number, scale: number): Stroke[] {
+  const cellW = 150;
+  const cellH = 230;
+  const cols = Math.max(...rows.map((r) => [...r].length));
+  const strokes: Stroke[] = [];
+  rows.forEach((row, r) => {
+    const cy = centerY + (r - (rows.length - 1) / 2) * cellH * scale;
+    [...row].forEach((c, i) => {
+      const cx = centerX + (i - (cols - 1) / 2) * cellW * scale;
+      strokes.push(...handwrittenNumber(c, cx + rand(4) * scale, cy, scale));
+    });
+  });
   return strokes;
 }
