@@ -49,11 +49,13 @@ export function setMotionThreshold(value: number) {
  * What two motion gestures mean: "number" = two digits (11–99, the secret number trick);
  * "card" = a suit (straight push: 2 ♠, 4 ♥, 6 ♣, 8 ♦) then a rank 1–9 (1 = A).
  */
-export type MotionMode = 'number' | 'card';
+/** number: two digits · impossible: same, but 「不可能」 is written first · card: suit + rank. */
+export type MotionMode = 'number' | 'impossible' | 'card';
 const MODE_KEY = 'fake-note:motion-mode';
 
 export function getMotionMode(): MotionMode {
-  return load<MotionMode>(MODE_KEY, 'number') === 'card' ? 'card' : 'number';
+  const mode = load<MotionMode>(MODE_KEY, 'number');
+  return mode === 'card' || mode === 'impossible' ? mode : 'number';
 }
 
 export function setMotionMode(mode: MotionMode) {
