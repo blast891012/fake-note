@@ -1,12 +1,15 @@
 import type { Stroke } from '../types';
+import { HANZI_STROKES } from './hanzi/strokes';
 
 type Pt = [number, number];
+/** A glyph: its width, its strokes, the space after it (default 42) and its point wobble (default 2.2). */
+type Glyph = { w: number; strokes: Pt[][]; gap?: number; jitter?: number };
 
 /**
  * Hand-traced digit shapes. Units are points with a cap height of ~165;
  * each digit is one or more strokes and has its own width, like real handwriting.
  */
-const DIGITS: Record<string, { w: number; strokes: Pt[][] }> = {
+const DIGITS: Record<string, Glyph> = {
   '1': { w: 45, strokes: [[[4, 32], [22, 16], [38, 0], [38, 60], [37, 120], [36, 165]]] },
   '2': {
     w: 112,
@@ -75,7 +78,7 @@ function loop(cx: number, cy: number, r: number, start = -90): Pt[] {
 }
 
 /** Card rank A and the four suits, drawn like the digits above. */
-const CARD_GLYPHS: Record<string, { w: number; strokes: Pt[][] }> = {
+const CARD_GLYPHS: Record<string, Glyph> = {
   A: {
     w: 92,
     strokes: [
@@ -120,7 +123,7 @@ const CARD_GLYPHS: Record<string, { w: number; strokes: Pt[][] }> = {
 Object.assign(DIGITS, CARD_GLYPHS);
 
 /** 不可能, in the same units (square, so write them at about half scale). */
-const HANZI: Record<string, { w: number; strokes: Pt[][] }> = {
+const HANZI: Record<string, Glyph> = {
   不: {
     w: 150,
     strokes: [
@@ -179,33 +182,58 @@ function smooth(points: Pt[], steps = 8): Pt[] {
   return out;
 }
 
+/** Country-name characters from the stroke data, scaled to the digits' 168 cap height. */
+const hanziCache: Record<string, Glyph> = {};
+function hanziGlyph(c: string): Glyph | undefined {
+  if (hanziCache[c]) return hanziCache[c];
+  const raw = HANZI_STROKES[c];
+  if (!raw) return undefined;
+  const k = 168 / 1024;
+  const strokes = raw.map((flat) => {
+    const pts: Pt[] = [];
+    for (let i = 0; i < flat.length; i += 2) pts.push([flat[i] * k, (900 - flat[i + 1]) * k]);
+    return pts;
+  });
+  return (hanziCache[c] = { w: 168, strokes, gap: 12, jitter: 1 });
+}
+
+const glyphsOf = (text: string) =>
+  [...text].map((c) => DIGITS[c] ?? hanziGlyph(c)).filter((g): g is Glyph => !!g);
+
+/** Width of `text` written by handwrittenNumber at scale 1. */
+export function handwritingWidth(text: string): number {
+  const glyphs = glyphsOf(text);
+  return glyphs.reduce((sum, g, i) => sum + g.w + (i < glyphs.length - 1 ? (g.gap ?? 42) : 0), 0);
+}
+
 /**
- * Builds pen strokes that write `text` (digits, A, the suits ♠♥♦♣ and 不可能) centred horizontally at
- * `centerX`, with the digits' vertical centre at `centerY`. Every call varies
- * slightly so it never looks machine-made.
+ * Builds pen strokes that write `text` (digits, A, the suits ♠♥♦♣, 不可能 and the country
+ * names) centred horizontally at `centerX`, with the glyphs' vertical centre at `centerY`.
+ * Every call varies slightly so it never looks machine-made.
  */
 export function handwrittenNumber(text: string, centerX: number, centerY: number, scale = 1): Stroke[] {
   if (text.includes('\n')) return handwrittenGrid(text.split('\n'), centerX, centerY, scale);
-  const gap = 42;
-  const glyphs = [...text].map((c) => DIGITS[c]).filter(Boolean);
-  const total = glyphs.reduce((sum, g) => sum + g.w, 0) + gap * Math.max(0, glyphs.length - 1);
-  let x = centerX - (total * scale) / 2;
+  const glyphs = glyphsOf(text);
+  let x = centerX - (handwritingWidth(text) * scale) / 2;
   const top = centerY - (168 * scale) / 2;
   const strokes: Stroke[] = [];
+  // Thinner pen for small writing (long country names) so it doesn't look bold.
+  const width = Math.max(1.6, Math.min(2.2, 4.4 * scale));
   for (const g of glyphs) {
     const s = scale * (1 + rand(0.05));
     const dy = rand(10) * scale;
     const slant = rand(0.05);
     const ox = x;
     for (const raw of g.strokes) {
-      const pts = smooth(raw.map(([px, py]) => [px + rand(2.2), py + rand(2.2)] as Pt));
+      const j = g.jitter ?? 2.2;
+      const pts = smooth(raw.map(([px, py]) => [px + rand(j), py + rand(j)] as Pt));
       const flat: number[] = [];
       for (const [px, py] of pts) {
         flat.push(ox + (px + (168 - py) * slant) * s, top + dy + py * s, 0.5);
       }
-      strokes.push({ tool: 'pen', color: '#000000', width: 2.2, points: flat });
+      strokes.push({ tool: 'pen', color: '#000000', width, points: flat });
     }
-    x += (g.w + gap) * scale;
+    x += (g.w + (g.gap ?? 42)) * scale;
   }
   return strokes;
 }
