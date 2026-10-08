@@ -33,7 +33,8 @@ import {
   setVerticalGain,
   type MotionStatus,
 } from '../lib/motionInput';
-import { handwrittenNumber } from '../lib/handwriting';
+import { handwritingWidth, handwrittenNumber } from '../lib/handwriting';
+import { COUNTRY_CODES } from '../lib/countryCodes';
 import { findTemplateNote, matchForcedItem, templateBlocks, templateLines } from '../lib/magic';
 import { PRESETS, type Preset } from '../lib/presets';
 
@@ -463,6 +464,22 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
     if (block) commit([...blocks.slice(0, i), block, ...blocks.slice(i + 1)]);
   };
 
+  /** Country mode: writes the name for code `n` in handwriting, sized to fit; unknown codes write nothing. */
+  const writeCountry = (n: number) => {
+    setPicker(false);
+    const name = COUNTRY_CODES[n];
+    if (!name) return;
+    const w = window.innerWidth;
+    const fit = (w * 0.8) / (handwritingWidth(name) * Math.min(1.1, w / 393));
+    writeHandwriting(name, Math.min(0.6, fit));
+  };
+
+  /** The secret 1–9 keypad: a country name in Country mode, otherwise the number trick. */
+  const onPicked = (n: number) => {
+    if (getMotionMode() === 'country') writeCountry(n);
+    else performMagic(n);
+  };
+
   const performMagic = (n: number, replaceId?: string | null) => {
     if (replaceId !== undefined) replaceHandwriting(replaceId, String(n));
     else writeHandwriting(String(n));
@@ -510,6 +527,8 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
   performMagicRef.current = performMagic;
   const writeHandwritingRef = useRef(writeHandwriting);
   writeHandwritingRef.current = writeHandwriting;
+  const writeCountryRef = useRef(writeCountry);
+  writeCountryRef.current = writeCountry;
   const [motionMode, setMotionModeState] = useState<MotionMode>(getMotionMode);
 
   // Faint confirmation dot in the bottom bar: shown for a second when Motion Input turns on.
@@ -557,8 +576,9 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
         setMotionListening(false);
         setMotionStatus(null);
         nav.setMotionInput(false); // one use, then off
-        // Card mode only writes the card: no forced note, no list-swipe arithmetic.
+        // Card and Country modes only write the card / name: no forced note, no list-swipe arithmetic.
         if (mode === 'card') writeHandwritingRef.current(`${SUITS[a]}${rankLabel(b)}`);
+        else if (mode === 'country') writeCountryRef.current(a * 10 + b);
         else if (mode === 'impossible' || mode === 'grid') performMagicRef.current(a * 10 + b, placeholderId);
         else performMagicRef.current(a * 10 + b);
       },
@@ -643,7 +663,9 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
             ? 'Impossible · 不可能 → two digits'
             : current === 'grid'
               ? 'Grid · 1–9 keypad → two digits'
-              : 'Number · two digits',
+              : current === 'country'
+                ? 'Country · region, then country'
+                : 'Number · two digits',
       submenu: [
         [
           { label: 'Number', detail: 'Two digits 11–99 (forced note)', checked: current === 'number', onSelect: pick('number') },
@@ -658,6 +680,12 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
             detail: 'Shows 1–9 as a keypad, then the two digits',
             checked: current === 'grid',
             onSelect: pick('grid'),
+          },
+          {
+            label: 'Country',
+            detail: 'Region, then country (keypad too)',
+            checked: current === 'country',
+            onSelect: pick('country'),
           },
           { label: 'Card', detail: '2 ♠ · 4 ♥ · 6 ♣ · 8 ♦, then 1–9 (1 = A)', checked: current === 'card', onSelect: pick('card') },
         ],
@@ -1070,7 +1098,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
           onNext={(title, items, sep) => void finishTemplate(title, items, sep)}
         />
       )}
-      {picker && <MagicPicker onDone={performMagic} onCancel={() => setPicker(false)} />}
+      {picker && <MagicPicker onDone={onPicked} onCancel={() => setPicker(false)} />}
       {drawing && (
         <DrawingEditor
           initial={drawing.block}
