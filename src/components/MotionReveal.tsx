@@ -3,9 +3,9 @@ import { getFlipResult } from '../lib/flipbook';
 import { MR_COLS, MR_LINE, nameStream, revealMask } from '../lib/motionReveal';
 
 /** Scroll distance between flicker changes. */
-const FLICKER_STEP = 14;
-/** Parallax: the text inside the shape moves at this fraction of the scroll speed. */
-const PARALLAX_SPEED = 0.45;
+const FLICKER_STEP = 6;
+/** Parallax: the text inside the shape moves at this fraction of the scroll speed (0 = stays put on screen). */
+const PARALLAX_SPEED = 0;
 
 /**
  * A long block of country names that scrolls with the note. While it moves, the cells inside
