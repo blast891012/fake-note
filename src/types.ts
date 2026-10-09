@@ -43,7 +43,13 @@ export interface DrawingBlock {
   fullCanvas?: boolean;
 }
 
-export type Block = TextBlock | CheckBlock | ImageBlock | DrawingBlock;
+/** A scroll-driven flipbook that ends on the last secret input (see lib/flipbook). */
+export interface FlipbookBlock {
+  id: string;
+  type: 'flipbook';
+}
+
+export type Block = TextBlock | CheckBlock | ImageBlock | DrawingBlock | FlipbookBlock;
 export type LineBlock = TextBlock | CheckBlock;
 
 export interface Note {

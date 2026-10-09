@@ -1409,3 +1409,20 @@ textarea {
   background: var(--tertiary);
   animation: fade-in 0.2s;
 }
+
+/* Flipbook block: a tall track with the page held in place (sticky) while it turns. */
+.flipbook {
+  position: relative;
+  margin: 12px 0;
+}
+.flipbook-page {
+  position: sticky;
+  margin: 0;
+  font-family: -apple-system, 'PingFang TC', 'Heiti TC', 'Noto Sans CJK TC', sans-serif;
+  line-height: 1;
+  letter-spacing: 0;
+  white-space: pre;
+  color: var(--text, #000);
+  user-select: none;
+  -webkit-user-select: none;
+}

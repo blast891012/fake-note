@@ -35,6 +35,8 @@ import {
 } from '../lib/motionInput';
 import { handwritingWidth, handwrittenNumber } from '../lib/handwriting';
 import { COUNTRY_CODES } from '../lib/countryCodes';
+import { flipbookNoteBlocks, getRevealMode, setFlipResult, setRevealMode, type RevealMode } from '../lib/flipbook';
+import Flipbook from './Flipbook';
 import { findTemplateNote, matchForcedItem, templateBlocks, templateLines } from '../lib/magic';
 import { PRESETS, type Preset } from '../lib/presets';
 
@@ -469,6 +471,10 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
     setPicker(false);
     const name = COUNTRY_CODES[n];
     if (!name) return;
+    if (getRevealMode() === 'flipbook') {
+      setFlipResult(name);
+      return;
+    }
     const w = window.innerWidth;
     const fit = (w * 0.8) / (handwritingWidth(name) * Math.min(1.1, w / 393));
     writeHandwriting(name, Math.min(0.6, fit));
@@ -481,7 +487,11 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
   };
 
   const performMagic = (n: number, replaceId?: string | null) => {
-    if (replaceId !== undefined) replaceHandwriting(replaceId, String(n));
+    if (getRevealMode() === 'flipbook') {
+      // Nothing changes on screen: the number waits for the flipbook note.
+      setPicker(false);
+      setFlipResult(String(n));
+    } else if (replaceId !== undefined) replaceHandwriting(replaceId, String(n));
     else writeHandwriting(String(n));
     // The forced note is changed later, when it is opened from the list; the first swipe
     // on the list before that picks the arithmetic (see NotesListScreen / App).
@@ -563,8 +573,10 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
     setMotionModeState(mode);
     // Impossible / Grid mode: 「不可能」 or a 1–9 keypad appears now and turns into the number
     // when both gestures are in.
-    const placeholderId =
-      mode === 'impossible'
+    const flip = getRevealMode() === 'flipbook';
+    const placeholderId = flip
+      ? null
+      : mode === 'impossible'
         ? writeHandwriting('不可能', 0.55)
         : mode === 'grid'
           ? writeHandwriting('123\n456\n789', 0.45)
@@ -577,7 +589,11 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
         setMotionStatus(null);
         nav.setMotionInput(false); // one use, then off
         // Card and Country modes only write the card / name: no forced note, no list-swipe arithmetic.
-        if (mode === 'card') writeHandwritingRef.current(`${SUITS[a]}${rankLabel(b)}`);
+        if (mode === 'card') {
+          const card = `${SUITS[a]}${rankLabel(b)}`;
+          if (flip) setFlipResult(card);
+          else writeHandwritingRef.current(card);
+        }
         else if (mode === 'country') writeCountryRef.current(a * 10 + b);
         else if (mode === 'impossible' || mode === 'grid') performMagicRef.current(a * 10 + b, placeholderId);
         else performMagicRef.current(a * 10 + b);
@@ -619,6 +635,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
         },
         sensitivityItem(),
         liftBoostItem(),
+        revealItem(),
       ],
       data.templates.map((t) => ({
         label: t.title,
@@ -691,6 +708,35 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
         ],
       ],
     };
+  };
+
+  /** Long-press menu entry: write the secret input as handwriting now, or keep it for the flipbook. */
+  const revealItem = (): MenuItem => {
+    const current = getRevealMode();
+    const pick = (m: RevealMode) => () => setRevealMode(m);
+    return {
+      label: 'Reveal',
+      detail: current === 'flipbook' ? 'Flipbook · nothing written, shown when flipping' : 'Handwriting · written at once',
+      submenu: [
+        [
+          { label: 'Handwriting', detail: 'Written in the note at once', checked: current === 'handwriting', onSelect: pick('handwriting') },
+          {
+            label: 'Flipbook',
+            detail: 'Kept for the flipbook note',
+            checked: current === 'flipbook',
+            onSelect: pick('flipbook'),
+          },
+        ],
+        [{ label: 'New Flipbook Note', onSelect: newFlipbookNote }],
+      ],
+    };
+  };
+
+  /** Creates the flipbook template note (backdated like the list templates). */
+  const newFlipbookNote = () => {
+    const at = Date.now() - (3 + Math.random() * 3) * 86_400_000;
+    actions.createNote(note.folderId, flipbookNoteBlocks(), at);
+    overlay.toast('Flipbook note created');
   };
 
   /** Long-press menu entry: pick the motion trigger level (lower = more sensitive). */
@@ -989,6 +1035,13 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
         {lineBlocks(note).some((b) => b.text.trim()) && <div className="note-date">{longDate(note.updatedAt)}</div>}
         <div className="note-body">
           {blocks.map((b, i) => {
+            if (b.type === 'flipbook') {
+              return (
+                <div key={b.id} className="block flip">
+                  <Flipbook scrollRef={scrollRef} />
+                </div>
+              );
+            }
             if (!isLine(b)) {
               return (
                 <div key={b.id} className={`block media ${b.type}`} onClick={() => void mediaTap(i)}>
