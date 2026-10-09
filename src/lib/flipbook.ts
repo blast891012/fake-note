@@ -34,7 +34,7 @@ export const setFlipResult = (text: string) => write(RESULT_KEY, text);
 
 /** The page is a grid of full-width characters laid out exactly like the note's text. */
 export const FLIP_COLS = 20;
-export const FLIP_ROWS = 26;
+export const FLIP_ROWS = 24;
 /** Note text: 17px characters on 24px lines. */
 export const FLIP_FONT = 17;
 export const FLIP_LINE = 24;
@@ -87,13 +87,13 @@ const hash = (text: string) => [...text].reduce((h, c) => (h * 31 + c.codePointA
 function slots(n: number): { x: number; y: number; w: number; h: number }[] {
   const out: { x: number; y: number; w: number; h: number }[] = [];
   if (n <= 2) {
-    const h = 12;
+    const h = 11;
     const top = Math.round((FLIP_ROWS - n * h) / 2);
     for (let k = 0; k < n; k++) out.push({ x: 0, y: top + k * h, w: FLIP_COLS, h });
     return out;
   }
   const rows = Math.ceil(n / 2);
-  const h = n <= 4 ? 7 : 6;
+  const h = n <= 4 ? 8 : 6;
   const top = Math.round((FLIP_ROWS - rows * h) / 2);
   for (let k = 0; k < n; k++) out.push({ x: (k % 2) * 10, y: top + Math.floor(k / 2) * h, w: 10, h });
   return out;
