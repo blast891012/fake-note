@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { FLIP_FONT, FLIP_FRAMES, FLIP_LINE, FLIP_ROWS, flipFrames, getFlipResult } from '../lib/flipbook';
 
 /** Scroll distance per page: a slow scroll flips page by page, a flick riffles through. */
@@ -14,7 +14,16 @@ const STICKY_TOP = 0;
  * scroll (backwards when scrolling back), ending on the last secret input.
  */
 export default function Flipbook({ scrollRef }: { scrollRef: RefObject<HTMLDivElement> }) {
-  const frames = useMemo(() => flipFrames(getFlipResult() ?? '？'), []);
+  // As many lines as fit between the top bar and the bottom toolbar on this screen.
+  const [rows, setRows] = useState(FLIP_ROWS);
+  useLayoutEffect(() => {
+    const scroller = scrollRef.current;
+    if (!scroller) return;
+    const padTop = parseFloat(getComputedStyle(scroller).paddingTop) || 0;
+    const toolbar = 90 + (parseFloat(getComputedStyle(scroller).paddingBottom) || 0);
+    setRows(Math.max(16, Math.min(40, Math.floor((scroller.clientHeight - padTop - toolbar) / FLIP_LINE))));
+  }, [scrollRef]);
+  const frames = useMemo(() => flipFrames(getFlipResult() ?? '？', rows), [rows]);
   const [page, setPage] = useState(0);
   const outer = useRef<HTMLDivElement>(null);
   const pageEl = useRef<HTMLPreElement>(null);
@@ -46,7 +55,7 @@ export default function Flipbook({ scrollRef }: { scrollRef: RefObject<HTMLDivEl
     <div
       ref={outer}
       className="flipbook"
-      style={{ height: FLIP_FRAMES * STEP + FLIP_ROWS * FLIP_LINE }}
+      style={{ height: FLIP_FRAMES * STEP + rows * FLIP_LINE }}
     >
       <pre ref={pageEl} className="flipbook-page" style={{ top: STICKY_TOP, fontSize: FLIP_FONT, lineHeight: `${FLIP_LINE}px` }}>
         {frames[page]}

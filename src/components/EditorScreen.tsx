@@ -164,7 +164,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
   const [drawing, setDrawing] = useState<{ block?: DrawingBlock; offsetY?: number } | null>(null);
   const mediaRefs = useRef(new Map<string, HTMLImageElement>());
   const fileInput = useRef<HTMLInputElement>(null);
-  const [, setWidthTick] = useState(0);
+  const [widthTick, setWidthTick] = useState(0);
   const [picker, setPicker] = useState(false);
   // Open “New Template” sheet; `preset` pre-fills it (and the forced word).
   const [templateForm, setTemplateForm] = useState<{ preset?: Preset } | null>(null);
@@ -703,12 +703,15 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
     };
     const onScroll = () => {
       if (!restoreArmed.current) return;
+      // Behind the top bar or the bottom toolbar counts as off screen too.
       const box = scroller.getBoundingClientRect();
+      const top = box.top + (parseFloat(getComputedStyle(scroller).paddingTop) || 0);
+      const bottom = box.bottom - 90;
       const gone = [...shown.keys()].filter((id) => {
         const el = scroller.querySelector(`[data-id="${id}"]`);
         if (!el) return true;
         const r = el.getBoundingClientRect();
-        return r.bottom < box.top || r.top > box.bottom;
+        return r.bottom < top || r.top > bottom;
       });
       if (!gone.length) return;
       setShown((prev) => {
@@ -1215,6 +1218,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
                 )}
                 <AutoTextarea
                   value={shown.get(b.id) ?? b.text}
+                  resizeKey={`${widthTick}:${b.type}:${isTitle}`}
                   refFn={(el) => {
                     if (el) refs.current.set(b.id, el);
                     else refs.current.delete(b.id);
@@ -1323,8 +1327,11 @@ function AutoTextarea({
   onFocus,
   onBlur,
   onSelect,
+  resizeKey,
 }: {
   value: string;
+  /** Changes when the line's width or type size may have changed (re-measure then). */
+  resizeKey: string;
   refFn: (el: HTMLTextAreaElement | null) => void;
   onChange: (v: string) => void;
   onKeyDown: (e: React.KeyboardEvent<HTMLTextAreaElement>) => void;
@@ -1333,12 +1340,13 @@ function AutoTextarea({
   onSelect: (el: HTMLTextAreaElement) => void;
 }) {
   const el = useRef<HTMLTextAreaElement | null>(null);
+  // Only re-measure when the text or the layout changes: long notes have hundreds of lines.
   useLayoutEffect(() => {
     const t = el.current;
     if (!t) return;
     t.style.height = '0px';
     t.style.height = `${t.scrollHeight}px`;
-  });
+  }, [value, resizeKey]);
   return (
     <textarea
       ref={(t) => {
