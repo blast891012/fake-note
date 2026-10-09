@@ -37,6 +37,8 @@ import { handwritingWidth, handwrittenNumber } from '../lib/handwriting';
 import { COUNTRY_CODES } from '../lib/countryCodes';
 import { flipbookNoteBlocks, getRevealMode, setFlipResult, setRevealMode, type RevealMode } from '../lib/flipbook';
 import Flipbook from './Flipbook';
+import MotionReveal from './MotionReveal';
+import { motionRevealNoteBlocks } from '../lib/motionReveal';
 import { findTemplateNote, matchForcedItem, templateBlocks, templateLines } from '../lib/magic';
 import { PRESETS, type Preset } from '../lib/presets';
 
@@ -722,12 +724,16 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
           { label: 'Handwriting', detail: 'Written in the note at once', checked: current === 'handwriting', onSelect: pick('handwriting') },
           {
             label: 'Flipbook',
-            detail: 'Kept for the flipbook note',
+            detail: 'Kept for the flipbook / flicker / parallax notes',
             checked: current === 'flipbook',
             onSelect: pick('flipbook'),
           },
         ],
-        [{ label: 'New Flipbook Note', onSelect: newFlipbookNote }],
+        [
+          { label: 'New Flipbook Note', detail: 'Pinned page flips into the answer', onSelect: newFlipbookNote },
+          { label: 'New Flicker Note', detail: 'Scrolling list, answer flickers', onSelect: () => newRevealNote('flicker') },
+          { label: 'New Parallax Note', detail: 'Scrolling list, answer drifts', onSelect: () => newRevealNote('parallax') },
+        ],
       ],
     };
   };
@@ -737,6 +743,13 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
     const at = Date.now() - (3 + Math.random() * 3) * 86_400_000;
     actions.createNote(note.folderId, flipbookNoteBlocks(), at);
     overlay.toast('Flipbook note created');
+  };
+
+  /** Creates a flicker / parallax reveal note (a long country list that really scrolls). */
+  const newRevealNote = (style: 'flicker' | 'parallax') => {
+    const at = Date.now() - (3 + Math.random() * 3) * 86_400_000;
+    actions.createNote(note.folderId, motionRevealNoteBlocks(style), at);
+    overlay.toast(style === 'flicker' ? 'Flicker note created' : 'Parallax note created');
   };
 
   /** Long-press menu entry: pick the motion trigger level (lower = more sensitive). */
@@ -1038,7 +1051,11 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
             if (b.type === 'flipbook') {
               return (
                 <div key={b.id} className="block flip">
-                  <Flipbook scrollRef={scrollRef} />
+                  {b.style === 'flicker' || b.style === 'parallax' ? (
+                    <MotionReveal scrollRef={scrollRef} style={b.style} />
+                  ) : (
+                    <Flipbook scrollRef={scrollRef} />
+                  )}
                 </div>
               );
             }
