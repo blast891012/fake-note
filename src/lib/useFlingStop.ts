@@ -32,6 +32,8 @@ export function useFlingStop(
   scrollRef: RefObject<HTMLDivElement>,
   enabled: boolean,
   land: (blockId: string, lineEl: HTMLElement) => boolean,
+  /** Furthest the stop may be moved from where it would naturally end (px). */
+  maxNudge = 40,
 ) {
   const landRef = useRef(land);
   landRef.current = land;
@@ -78,6 +80,7 @@ export function useFlingStop(
       // The item line whose centre is nearest the middle of the screen at the natural stop.
       let best: { el: HTMLElement; target: number; d: number } | null = null;
       scroller.querySelectorAll<HTMLElement>('.block.line[data-id]').forEach((el) => {
+        if (!el.querySelector('textarea')?.value.trim()) return; // never land on a blank line
         const r = el.getBoundingClientRect();
         const center = r.top - box.top + y0 + r.height / 2;
         const target = center - mid;
@@ -87,7 +90,7 @@ export function useFlingStop(
         if (!best || d < best.d) best = { el, target, d };
       });
       const pick = best as { el: HTMLElement; target: number; d: number } | null;
-      if (!pick || pick.d > 40) return; // nothing to land on near there: leave it native
+      if (!pick || pick.d > maxNudge) return; // nothing to land on near there: leave it native
       if (!landRef.current(pick.el.dataset.id!, pick.el)) return;
 
       done = true;
@@ -118,5 +121,5 @@ export function useFlingStop(
       scroller.removeEventListener('touchend', onEnd);
       stopAnimation();
     };
-  }, [scrollRef, enabled]);
+  }, [scrollRef, enabled, maxNudge]);
 }

@@ -39,6 +39,14 @@ import { flipbookNoteBlocks, getFlipResult, getRevealMode, setFlipResult, setRev
 import Flipbook from './Flipbook';
 import { activeTemplate, findTemplateNote, matchForcedItem, templateBlocks, templateLines } from '../lib/magic';
 import { getFlingStop, setFlingStop, useFlingStop } from '../lib/useFlingStop';
+import {
+  flingListBlocks,
+  getFlingListNoteId,
+  getFlingWordsText,
+  parseFlingWords,
+  setFlingListNoteId,
+  setFlingWordsText,
+} from '../lib/flingList';
 import { PRESETS, type Preset } from '../lib/presets';
 
 const MOTION_DEBUG_KEY = 'fake-note:motion-debug';
@@ -655,6 +663,77 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
   };
   useFlingStop(scrollRef, flingStop && isListNote, landOn);
 
+  // ----- Fling list: the first fling stops on three items that show the performer's words -----
+
+  const [isFlingList] = useState(() => getFlingListNoteId() === note.id);
+  /** Display-only replacements (block id → text); the note itself is never changed. */
+  const [shown, setShown] = useState<Map<string, string>>(new Map());
+  const restoreArmed = useRef(false);
+
+  const landFlingList = (blockId: string): boolean => {
+    const words = parseFlingWords(getFlingWordsText());
+    if (!words.length) return false;
+    for (let i = words.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [words[i], words[j]] = [words[j], words[i]];
+    }
+    const items = blocks.map((b, i) => (i > 0 && isLine(b) && b.text.trim() ? i : -1)).filter((i) => i >= 0);
+    const k = items.indexOf(blocks.findIndex((b) => b.id === blockId));
+    if (k < 0) return false;
+    // The middle item and its neighbours (two each side, in case of a short or tall screen).
+    const next = new Map<string, string>();
+    for (let off = -2; off <= 2; off++) {
+      const idx = items[k + off];
+      if (idx === undefined) continue;
+      next.set(blocks[idx].id, words[(((off + 1) % words.length) + words.length) % words.length]);
+    }
+    setShown(next);
+    restoreArmed.current = false;
+    return true;
+  };
+  useFlingStop(scrollRef, isFlingList, landFlingList, 140);
+
+  // Once the audience touches the list again, each swapped item turns back after it scrolls off screen.
+  useEffect(() => {
+    const scroller = scrollRef.current;
+    if (!scroller || !shown.size) return;
+    const arm = () => {
+      restoreArmed.current = true;
+    };
+    const onScroll = () => {
+      if (!restoreArmed.current) return;
+      const box = scroller.getBoundingClientRect();
+      const gone = [...shown.keys()].filter((id) => {
+        const el = scroller.querySelector(`[data-id="${id}"]`);
+        if (!el) return true;
+        const r = el.getBoundingClientRect();
+        return r.bottom < box.top || r.top > box.bottom;
+      });
+      if (!gone.length) return;
+      setShown((prev) => {
+        const m = new Map(prev);
+        gone.forEach((id) => m.delete(id));
+        return m;
+      });
+    };
+    scroller.addEventListener('touchstart', arm, { passive: true });
+    scroller.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      scroller.removeEventListener('touchstart', arm);
+      scroller.removeEventListener('scroll', onScroll);
+    };
+  }, [shown]);
+
+  const newFlingList = () => {
+    const at = Date.now() - (3 + Math.random() * 3) * 86_400_000;
+    setFlingListNoteId(actions.createNote(note.folderId, flingListBlocks(), at));
+    overlay.toast('Fling list created');
+  };
+  const editFlingWords = () => {
+    const text = window.prompt('Words shown where the fling stops (separate with spaces)', getFlingWordsText());
+    if (text !== null && parseFlingWords(text).length) setFlingWordsText(text);
+  };
+
   const toggleFlingStop = () => {
     setFlingStop(!flingStop);
     setFlingStopState(!flingStop);
@@ -682,6 +761,16 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
         sensitivityItem(),
         liftBoostItem(),
         revealItem(),
+        {
+          label: 'Fling List',
+          detail: parseFlingWords(getFlingWordsText()).join(' · '),
+          submenu: [
+            [
+              { label: 'New Fling List', detail: 'Spaced country list; first fling stops on your words', onSelect: newFlingList },
+              { label: 'Words…', detail: parseFlingWords(getFlingWordsText()).join(' · '), onSelect: editFlingWords },
+            ],
+          ],
+        },
         {
           label: 'Fling Stop',
           detail: flingStop ? 'On · first fling in the list note lands on the answer' : 'Off',
@@ -1124,7 +1213,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
                   </button>
                 )}
                 <AutoTextarea
-                  value={b.text}
+                  value={shown.get(b.id) ?? b.text}
                   refFn={(el) => {
                     if (el) refs.current.set(b.id, el);
                     else refs.current.delete(b.id);
@@ -1132,6 +1221,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
                   onChange={(v) => setText(i, v)}
                   onKeyDown={(e) => onKeyDown(i, e)}
                   onFocus={(el) => {
+                    if (shown.size) setShown(new Map()); // editing: show the real text
                     if (Date.now() < noFocusUntil.current) {
                       el.blur();
                       return;
