@@ -691,7 +691,8 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
     restoreArmed.current = false;
     return true;
   };
-  useFlingStop(scrollRef, isFlingList, landFlingList, 140);
+  // A gentle swipe is enough; the stop may move up to one item spacing so it always lands on one.
+  useFlingStop(scrollRef, isFlingList, landFlingList, 220, 0.15);
 
   // Once the audience touches the list again, each swapped item turns back after it scrolls off screen.
   useEffect(() => {
