@@ -1426,14 +1426,3 @@ textarea {
   user-select: none;
   -webkit-user-select: none;
 }
-
-/* Flicker / parallax reveal: a plain block of text that really scrolls. */
-.motion-reveal {
-  margin: 8px 0;
-  font-family: -apple-system, 'PingFang TC', 'Heiti TC', 'Noto Sans CJK TC', sans-serif;
-  letter-spacing: 0;
-  white-space: pre;
-  color: var(--text, #000);
-  user-select: none;
-  -webkit-user-select: none;
-}
