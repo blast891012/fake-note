@@ -1,8 +1,8 @@
 /**
  * Flipbook reveal: the last secret input is stored instead of written, and a flipbook block
- * in a long note animates it while you scroll. Each frame is a grid of full-width
- * characters (square cells); random characters settle one by one until the answer is
- * spelled out in big “text pixels”.
+ * in a long note animates it while you scroll. The page looks like an ordinary paragraph
+ * of the note until it reaches the top; then it holds still and, page by page, its characters
+ * scramble and settle until the answer is spelled out in big “text pixels”.
  */
 
 import type { Block } from '../types';
@@ -32,14 +32,41 @@ export const setRevealMode = (mode: RevealMode) => write(REVEAL_KEY, mode);
 export const getFlipResult = (): string | null => read(RESULT_KEY);
 export const setFlipResult = (text: string) => write(RESULT_KEY, text);
 
-export const FLIP_COLS = 40;
-export const FLIP_ROWS = 40;
-/** Frames before the answer is complete (the last one is the answer itself). */
+/** The page is a grid of full-width characters laid out exactly like the note's text. */
+export const FLIP_COLS = 20;
+export const FLIP_ROWS = 26;
+/** Note text: 17px characters on 24px lines. */
+export const FLIP_FONT = 17;
+export const FLIP_LINE = 24;
+/** Frames from the paragraph to the answer (the last one is the answer itself). */
 export const FLIP_FRAMES = 40;
 
-const BLANK = '　'; // full-width space keeps the grid square
+const BLANK = '\u3000'; // full-width space: one cell, invisible
 const INK = '國圖龍靈鬱讚驚體響麗聽變';
-const JUNK = '的一是了我不人在他有這中大來上個國到說們為子和你地出道也時年得就那要下以生會自著去之過家學對可她裡後小麼心多天而能好都然沒日於起還發成事只作當想看文無開手十用主行方又如前所本見經頭面公同三已老從動兩長知民樣現分將外但身些與高意進把法此實回二理美點月明其種聲全工己話兒者向情部正名定女問力機給等幾很業最間新什打便位因重被走電四第門相次東政海口使教西再平真聽世氣信北少關并內加化由卻代軍產入先山五太水萬市眼體別處總才場師書比住員九笑性通目華報立馬命張活難神數件安表原車白應路期叫死常提感金何更反合放做系計或司利受光王果親界及今京務制解各任至清物台象記邊共風戰干接它許八特覺望直服毛林題建南度統色字請交愛讓認算論百吃義科怎元社術結六功指思非流每青管夫連遠資隊跟帶花快條院變聯言權往展該領傳近留紅治決周保達辦運武半候七必城父強步完革深區即求品士轉量空甚眾技輕程告江語英基派滿式李息寫呢識極令黃德收臉錢黨倒未持取設始版雙歷越史商千片容研像找友孩站廣改議形委早房音火際則首單據導影失拿網香似斯專石若兵弟誰校讀志飛觀爭究包組造落視濟喜離雖壞兄';
+const JUNK = '的一是了我不人在他有這中大來上個國到說們為子和你地出道也時年得就那要下以生會自著去之過家學對可她裡後小麼心多天而能好都然沒日於起還發成事只作當想看文無開手十用主行方又如前所本見經頭面公同三已老從動兩長知民樣現分將外但身些與高意進把法此實回二理美點月明其種聲全工己話兒者向情部正名定女問力機給等幾很業最間新什打便位因重被走電四第門相次東政海口使教西再平真世氣信北少關并內加化由卻代軍產入先山五太水萬市眼別處總才場師書比住員九笑性通目華報立馬命張活難神數件安表原車白應路期叫死常提感金何更反合放做系計或司利受光王果親界及今京務制解各任至清物台象記邊共風戰干接它許八特覺望直服毛林題建南度統色字請交愛讓認算論百吃義科怎元社術結六功指思非流每青管夫連遠資隊跟帶花快條院言權往展該領傳近留紅治決周保達辦運武半候七必城父強步完革深區即求品士轉量空甚眾技輕程告江語英基派滿式李息寫呢識極令黃德收臉錢黨倒未持取設始版雙歷越史商千片容研像找友孩站廣改議形委早房音火際則首單據導影失拿網香似斯專石若兵弟誰校讀志飛觀爭究包組造落視濟喜離雖壞兄';
+
+/** What the page shows before it starts flipping: an ordinary paragraph of the notes. */
+const PARAGRAPH =
+  '我照著做了好幾次，發現一個很奇怪的現象：每次心裡先想好一個答案再往下滑，眼睛就會不自覺地去找跟它有關的字，好像整頁文字都在配合我。作者說這叫做選擇性注意，大腦會把跟目標有關的東西放大，其他的就自動忽略，所以我們常常覺得巧合特別多。書裡還提到一個有趣的實驗：請受試者快速翻一本書，再問他們剛剛看到了什麼，大部分人都說得出好幾個詞，但那些詞其實是他們心裡本來就在想的，而不是書上真的特別明顯。我覺得這一段寫得很好，因為它讓我開始懷疑，平常以為是自己看見的東西，有多少其實是自己想看見的。後面作者又舉了幾個廣告和新聞標題的例子，說明同一句話換一個順序或一個用詞，讀的人留下的印象就完全不同。這也讓我想起小時候玩過的手翻書，每一頁只差一點點，快速翻過去的時候，靜止的圖就好像真的動了起來，其實全部都是眼睛和大腦一起完成的。';
+
+/** Closing punctuation a line should not start with (the browser avoids it too). */
+const NO_LINE_START = '，。、：；！？」）』';
+
+/** The paragraph broken into FLIP_ROWS × FLIP_COLS cells like the note's own line wrapping. */
+function paragraphCells(): string[] {
+  const chars = [...PARAGRAPH];
+  const cells: string[] = [];
+  let i = 0;
+  for (let r = 0; r < FLIP_ROWS; r++) {
+    let row = chars.slice(i, i + FLIP_COLS);
+    // Keep punctuation off the start of the next line: carry the last character down with it.
+    if (NO_LINE_START.includes(chars[i + FLIP_COLS] ?? '')) row = row.slice(0, -1);
+    i += row.length;
+    while (row.length < FLIP_COLS) row.push(BLANK);
+    cells.push(...row);
+  }
+  return cells;
+}
 
 /** Small seeded RNG so a given answer always flips the same way. */
 function rng(seed: number) {
@@ -53,61 +80,71 @@ function rng(seed: number) {
 }
 const hash = (text: string) => [...text].reduce((h, c) => (h * 31 + c.codePointAt(0)!) >>> 0, 7);
 
-/** Splits long names over two lines (阿拉伯聯合大公國 → 阿拉伯聯 / 合大公國). */
-function layoutLines(text: string): string[] {
-  const chars = [...text];
-  if (chars.length <= 4) return [text];
-  const first = Math.ceil(chars.length / 2);
-  return [chars.slice(0, first).join(''), chars.slice(first).join('')];
+/**
+ * Where each character of the answer goes, in cells: one or two characters one above the
+ * other at full width, more in two columns.
+ */
+function slots(n: number): { x: number; y: number; w: number; h: number }[] {
+  const out: { x: number; y: number; w: number; h: number }[] = [];
+  if (n <= 2) {
+    const h = 12;
+    const top = Math.round((FLIP_ROWS - n * h) / 2);
+    for (let k = 0; k < n; k++) out.push({ x: 0, y: top + k * h, w: FLIP_COLS, h });
+    return out;
+  }
+  const rows = Math.ceil(n / 2);
+  const h = n <= 4 ? 7 : 6;
+  const top = Math.round((FLIP_ROWS - rows * h) / 2);
+  for (let k = 0; k < n; k++) out.push({ x: (k % 2) * 10, y: top + Math.floor(k / 2) * h, w: 10, h });
+  return out;
 }
 
-/** Which cells of the COLS×ROWS grid are “ink” for `text`, rendered with a bold system font. */
+/** Which cells are “ink” for `text`, rendered with a bold system font (fill + outline). */
 export function answerMask(text: string): boolean[] {
+  const mask = new Array<boolean>(FLIP_COLS * FLIP_ROWS).fill(false);
   const canvas = document.createElement('canvas');
   canvas.width = FLIP_COLS;
   canvas.height = FLIP_ROWS;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  const mask = new Array<boolean>(FLIP_COLS * FLIP_ROWS).fill(false);
   if (!ctx) return mask;
-  const lines = layoutLines(text);
+  const chars = [...text];
   const family = '-apple-system, "PingFang TC", "Heiti TC", "Noto Sans CJK TC", sans-serif';
-  const pad = 2;
-  let size = (FLIP_ROWS - pad * 2) / lines.length;
-  ctx.font = `900 ${size}px ${family}`;
-  const widest = Math.max(...lines.map((l) => ctx.measureText(l).width));
-  if (widest > FLIP_COLS - pad * 2) size *= (FLIP_COLS - pad * 2) / widest;
-  ctx.font = `900 ${size}px ${family}`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#000';
-  const lineH = size * 1.05;
-  lines.forEach((l, i) => {
-    ctx.fillText(l, FLIP_COLS / 2, FLIP_ROWS / 2 + (i - (lines.length - 1) / 2) * lineH);
+  slots(chars.length).forEach((slot, k) => {
+    // Draw in a square box of side slot.w, squashed to the slot's height (cells are tall).
+    ctx.setTransform(1, 0, 0, slot.h / slot.w, slot.x, slot.y);
+    ctx.font = `900 ${slot.w - 1}px ${family}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = slot.w / 20;
+    ctx.strokeText(chars[k], slot.w / 2, slot.w / 2 + 0.5);
+    ctx.fillText(chars[k], slot.w / 2, slot.w / 2 + 0.5);
   });
   const data = ctx.getImageData(0, 0, FLIP_COLS, FLIP_ROWS).data;
-  for (let i = 0; i < mask.length; i++) mask[i] = data[i * 4 + 3] > 110;
+  for (let i = 0; i < mask.length; i++) mask[i] = data[i * 4 + 3] > 80;
   return mask;
 }
 
 /**
- * The flipbook pages for `text`: FLIP_FRAMES strings of FLIP_ROWS lines each. Every cell
- * starts as a random character that changes from page to page; at its own moment it
- * settles, to a dense character if it is part of the answer or to a blank otherwise.
+ * The flipbook pages for `text`: FLIP_FRAMES strings of FLIP_ROWS lines. The first page is
+ * the plain paragraph; each cell then scrambles at its own moment and later settles, to a
+ * dense character if it is part of the answer or to a blank otherwise.
  */
 export function flipFrames(text: string): string[] {
   const mask = answerMask(text);
+  const para = paragraphCells();
   const rand = rng(hash(text));
-  const n = mask.length;
-  // Settle moments: blanks clear a little earlier than the ink fills in, so the answer emerges.
-  const settle = mask.map((ink) => (ink ? 0.25 + rand() * 0.7 : 0.08 + rand() * 0.75));
+  const scramble = mask.map(() => 0.03 + rand() * 0.4);
+  // Blanks clear a little before the ink fills in, so the answer emerges from the noise.
+  const settle = mask.map((ink, i) => Math.min(0.95, scramble[i] + 0.12 + rand() * (ink ? 0.5 : 0.4)));
   const inkChar = mask.map(() => INK[Math.floor(rand() * INK.length)]);
   const frames: string[] = [];
   for (let f = 0; f < FLIP_FRAMES; f++) {
     const p = f / (FLIP_FRAMES - 1);
     let out = '';
-    for (let i = 0; i < n; i++) {
+    for (let i = 0; i < mask.length; i++) {
       if (i && i % FLIP_COLS === 0) out += '\n';
-      if (p >= settle[i] || f === FLIP_FRAMES - 1) out += mask[i] ? inkChar[i] : BLANK;
+      if (f === 0 || p < scramble[i]) out += para[i];
+      else if (p >= settle[i] || f === FLIP_FRAMES - 1) out += mask[i] ? inkChar[i] : BLANK;
       else out += JUNK[Math.floor(rand() * JUNK.length)];
     }
     frames.push(out);

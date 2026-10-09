@@ -35,11 +35,10 @@ import {
 } from '../lib/motionInput';
 import { handwritingWidth, handwrittenNumber } from '../lib/handwriting';
 import { COUNTRY_CODES } from '../lib/countryCodes';
-import { flipbookNoteBlocks, getRevealMode, setFlipResult, setRevealMode, type RevealMode } from '../lib/flipbook';
+import { flipbookNoteBlocks, getFlipResult, getRevealMode, setFlipResult, setRevealMode, type RevealMode } from '../lib/flipbook';
 import Flipbook from './Flipbook';
-import MotionReveal from './MotionReveal';
-import { motionRevealNoteBlocks } from '../lib/motionReveal';
-import { findTemplateNote, matchForcedItem, templateBlocks, templateLines } from '../lib/magic';
+import { activeTemplate, findTemplateNote, matchForcedItem, templateBlocks, templateLines } from '../lib/magic';
+import { getFlingStop, setFlingStop, useFlingStop } from '../lib/useFlingStop';
 import { PRESETS, type Preset } from '../lib/presets';
 
 const MOTION_DEBUG_KEY = 'fake-note:motion-debug';
@@ -616,6 +615,51 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
   }, [nav.motionInput]);
   useEffect(() => () => stopMotion.current?.(), []);
 
+  // ----- Fling stop: in the list note, the first fling comes to rest on the answer -----
+
+  const [flingStop, setFlingStopState] = useState(getFlingStop);
+  const listTemplate = activeTemplate(data);
+  const isListNote = !!listTemplate && findTemplateNote(data.notes, listTemplate)?.id === note.id;
+
+  /** Puts the answer (stored secret input, else the forced item) on the line that will land mid-screen. */
+  const landOn = (blockId: string): boolean => {
+    if (!listTemplate) return false;
+    const answer = getFlipResult() ?? listTemplate.forced;
+    const sep = listTemplate.sep ?? ' ';
+    const itemOf = (b: Block) => {
+      if (!isLine(b)) return null;
+      const m = b.text.match(/^\d+/);
+      return m && b.text.startsWith(m[0] + sep) ? { prefix: m[0] + sep, item: b.text.slice(m[0].length + sep.length) } : null;
+    };
+    const k = blocks.findIndex((b) => b.id === blockId);
+    const target = k >= 0 ? itemOf(blocks[k]) : null;
+    if (!target) return false;
+    if (target.item === answer) return true;
+    const j = blocks.findIndex((b) => itemOf(b)?.item === answer);
+    if (j >= 0) {
+      // Swapping a line the audience can see right now would show: let this fling go by.
+      const el = scrollRef.current?.querySelector(`[data-id="${blocks[j].id}"]`);
+      const box = scrollRef.current?.getBoundingClientRect();
+      if (el && box) {
+        const r = el.getBoundingClientRect();
+        if (r.bottom > box.top && r.top < box.bottom) return false;
+      }
+    }
+    const next = blocks.map((b, i) => {
+      if (i === k) return { ...b, text: target.prefix + answer } as Block;
+      if (i === j) return { ...b, text: itemOf(b)!.prefix + target.item } as Block;
+      return b;
+    });
+    actions.setBlocks(note.id, next, false); // silently, no date change
+    return true;
+  };
+  useFlingStop(scrollRef, flingStop && isListNote, landOn);
+
+  const toggleFlingStop = () => {
+    setFlingStop(!flingStop);
+    setFlingStopState(!flingStop);
+  };
+
   const openTemplateMenu = (anchor: HTMLElement) => {
     (document.activeElement as HTMLElement | null)?.blur();
     const active = data.settings.activeTemplateId;
@@ -638,6 +682,12 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
         sensitivityItem(),
         liftBoostItem(),
         revealItem(),
+        {
+          label: 'Fling Stop',
+          detail: flingStop ? 'On · first fling in the list note lands on the answer' : 'Off',
+          checked: flingStop,
+          onSelect: toggleFlingStop,
+        },
       ],
       data.templates.map((t) => ({
         label: t.title,
@@ -724,16 +774,12 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
           { label: 'Handwriting', detail: 'Written in the note at once', checked: current === 'handwriting', onSelect: pick('handwriting') },
           {
             label: 'Flipbook',
-            detail: 'Kept for the flipbook / flicker / parallax notes',
+            detail: 'Kept for the flipbook note',
             checked: current === 'flipbook',
             onSelect: pick('flipbook'),
           },
         ],
-        [
-          { label: 'New Flipbook Note', detail: 'Pinned page flips into the answer', onSelect: newFlipbookNote },
-          { label: 'New Flicker Note', detail: 'Scrolling list, answer flickers', onSelect: () => newRevealNote('flicker') },
-          { label: 'New Parallax Note', detail: 'Scrolling list, answer drifts', onSelect: () => newRevealNote('parallax') },
-        ],
+        [{ label: 'New Flipbook Note', onSelect: newFlipbookNote }],
       ],
     };
   };
@@ -743,13 +789,6 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
     const at = Date.now() - (3 + Math.random() * 3) * 86_400_000;
     actions.createNote(note.folderId, flipbookNoteBlocks(), at);
     overlay.toast('Flipbook note created');
-  };
-
-  /** Creates a flicker / parallax reveal note (a long country list that really scrolls). */
-  const newRevealNote = (style: 'flicker' | 'parallax') => {
-    const at = Date.now() - (3 + Math.random() * 3) * 86_400_000;
-    actions.createNote(note.folderId, motionRevealNoteBlocks(style), at);
-    overlay.toast(style === 'flicker' ? 'Flicker note created' : 'Parallax note created');
   };
 
   /** Long-press menu entry: pick the motion trigger level (lower = more sensitive). */
@@ -1051,11 +1090,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
             if (b.type === 'flipbook') {
               return (
                 <div key={b.id} className="block flip">
-                  {b.style === 'flicker' || b.style === 'parallax' ? (
-                    <MotionReveal scrollRef={scrollRef} style={b.style} />
-                  ) : (
-                    <Flipbook scrollRef={scrollRef} />
-                  )}
+                  <Flipbook scrollRef={scrollRef} />
                 </div>
               );
             }
@@ -1077,7 +1112,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
             }
             const isTitle = i === firstLineIndex && i === 0 && b.type === 'text';
             return (
-              <div key={b.id} className={`block line ${b.type} ${isTitle ? 'title' : ''} ${b.type === 'check' && b.checked ? 'checked' : ''}`}>
+              <div key={b.id} data-id={b.id} className={`block line ${b.type} ${isTitle ? 'title' : ''} ${b.type === 'check' && b.checked ? 'checked' : ''}`}>
                 {b.type === 'check' && (
                   <button
                     className="checkbox"
