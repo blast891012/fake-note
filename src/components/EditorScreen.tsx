@@ -668,6 +668,8 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
   const [isFlingList] = useState(() => getFlingListNoteId() === note.id);
   /** Display-only replacements (block id → text); the note itself is never changed. */
   const [shown, setShown] = useState<Map<string, string>>(new Map());
+  /** The three items the fling stopped on keep their words while the note is open. */
+  const keepShown = useRef<Set<string>>(new Set());
   const restoreArmed = useRef(false);
 
   const landFlingList = (blockId: string): boolean => {
@@ -682,10 +684,12 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
     if (k < 0) return false;
     // The middle item and its neighbours (two each side, in case of a short or tall screen).
     const next = new Map<string, string>();
+    keepShown.current = new Set();
     for (let off = -2; off <= 2; off++) {
       const idx = items[k + off];
       if (idx === undefined) continue;
       next.set(blocks[idx].id, words[(((off + 1) % words.length) + words.length) % words.length]);
+      if (Math.abs(off) <= 1) keepShown.current.add(blocks[idx].id);
     }
     setShown(next);
     restoreArmed.current = false;
@@ -694,7 +698,8 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
   // A gentle swipe is enough; the stop may move up to one item spacing so it always lands on one.
   useFlingStop(scrollRef, isFlingList, landFlingList, 220, 0.15);
 
-  // Once the audience touches the list again, each swapped item turns back after it scrolls off screen.
+  // Once the audience touches the list again, the two spare items (beyond the three on screen)
+  // turn back after they scroll off screen; the three stay as they are.
   useEffect(() => {
     const scroller = scrollRef.current;
     if (!scroller || !shown.size) return;
@@ -708,6 +713,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
       const top = box.top + (parseFloat(getComputedStyle(scroller).paddingTop) || 0);
       const bottom = box.bottom - 90;
       const gone = [...shown.keys()].filter((id) => {
+        if (keepShown.current.has(id)) return false;
         const el = scroller.querySelector(`[data-id="${id}"]`);
         if (!el) return true;
         const r = el.getBoundingClientRect();
@@ -1226,7 +1232,10 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
                   onChange={(v) => setText(i, v)}
                   onKeyDown={(e) => onKeyDown(i, e)}
                   onFocus={(el) => {
-                    if (shown.size) setShown(new Map()); // editing: show the real text
+                    if (shown.size) {
+                      keepShown.current = new Set();
+                      setShown(new Map()); // editing: show the real text
+                    }
                     if (Date.now() < noFocusUntil.current) {
                       el.blur();
                       return;

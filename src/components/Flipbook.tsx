@@ -19,9 +19,17 @@ export default function Flipbook({ scrollRef }: { scrollRef: RefObject<HTMLDivEl
   useLayoutEffect(() => {
     const scroller = scrollRef.current;
     if (!scroller) return;
-    const padTop = parseFloat(getComputedStyle(scroller).paddingTop) || 0;
-    const toolbar = 90 + (parseFloat(getComputedStyle(scroller).paddingBottom) || 0);
-    setRows(Math.max(16, Math.min(40, Math.floor((scroller.clientHeight - padTop - toolbar) / FLIP_LINE))));
+    const measure = () => {
+      const cs = getComputedStyle(scroller);
+      const padTop = parseFloat(cs.paddingTop) || 0;
+      const toolbar = 90 + (parseFloat(cs.paddingBottom) || 0);
+      setRows(Math.max(16, Math.min(40, Math.floor((scroller.clientHeight - padTop - toolbar) / FLIP_LINE))));
+    };
+    measure();
+    // Safari's address bar shrinks once you scroll, making the screen taller: follow it.
+    const ro = new ResizeObserver(measure);
+    ro.observe(scroller);
+    return () => ro.disconnect();
   }, [scrollRef]);
   const frames = useMemo(() => flipFrames(getFlipResult() ?? '？', rows), [rows]);
   const [page, setPage] = useState(0);
