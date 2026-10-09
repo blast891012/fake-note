@@ -60,11 +60,15 @@ export function revealMask(text: string): { mask: boolean[]; rows: number } {
     ctx.font = `900 ${MR_COLS - 2}px ${family}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
+    // Outline too: thin strokes are hard to see in motion.
+    ctx.lineWidth = 1.2;
+    ctx.lineJoin = 'round';
+    ctx.strokeText(c, MR_COLS / 2, MR_COLS / 2 + 1);
     ctx.fillText(c, MR_COLS / 2, MR_COLS / 2 + 1);
     const data = ctx.getImageData(0, 0, MR_COLS, MR_CHAR_ROWS).data;
     const top = MR_MARGIN + k * MR_CHAR_ROWS;
     for (let i = 0; i < MR_COLS * MR_CHAR_ROWS; i++) {
-      if (data[i * 4 + 3] > 100) mask[top * MR_COLS + i] = true;
+      if (data[i * 4 + 3] > 80) mask[top * MR_COLS + i] = true;
     }
   });
   return { mask, rows };
