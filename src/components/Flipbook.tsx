@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import { FLIP_COLS, FLIP_FRAMES, FLIP_ROWS, flipFrames, getFlipResult } from '../lib/flipbook';
+import { FLIP_FONT, FLIP_FRAMES, FLIP_LINE, FLIP_ROWS, flipFrames, getFlipResult } from '../lib/flipbook';
 
 /** Scroll distance per page: a slow scroll flips page by page, a flick riffles through. */
 const STEP = 26;
 /** Where the page holds still while flipping (from the top of the scroll area). */
-const STICKY_TOP = 110;
+const STICKY_TOP = 100;
 
 /**
  * A flipbook inside the note: while it passes, the page stays put and turns with the
@@ -41,9 +41,9 @@ export default function Flipbook({ scrollRef }: { scrollRef: RefObject<HTMLDivEl
     <div
       ref={outer}
       className="flipbook"
-      style={{ height: `calc(${FLIP_FRAMES * STEP}px + (100vw - 40px) * ${FLIP_ROWS / FLIP_COLS})` }}
+      style={{ height: FLIP_FRAMES * STEP + FLIP_ROWS * FLIP_LINE }}
     >
-      <pre className="flipbook-page" style={{ top: STICKY_TOP, fontSize: `calc((100vw - 40px) / ${FLIP_COLS})` }}>
+      <pre className="flipbook-page" style={{ top: STICKY_TOP, fontSize: FLIP_FONT, lineHeight: `${FLIP_LINE}px` }}>
         {frames[page]}
       </pre>
     </div>

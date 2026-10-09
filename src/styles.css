@@ -1413,15 +1413,15 @@ textarea {
 /* Flipbook block: a tall track with the page held in place (sticky) while it turns. */
 .flipbook {
   position: relative;
-  margin: 12px 0;
 }
 .flipbook-page {
   position: sticky;
   margin: 0;
-  font-family: -apple-system, 'PingFang TC', 'Heiti TC', 'Noto Sans CJK TC', sans-serif;
-  line-height: 1;
+  /* Same type as the note's text, so the first page reads as an ordinary paragraph. */
+  font-family: inherit;
   letter-spacing: 0;
   white-space: pre;
+  overflow: hidden;
   color: var(--text, #000);
   user-select: none;
   -webkit-user-select: none;
