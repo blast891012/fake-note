@@ -3,8 +3,11 @@ import { FLIP_FONT, FLIP_FRAMES, FLIP_LINE, FLIP_ROWS, flipFrames, getFlipResult
 
 /** Scroll distance per page: a slow scroll flips page by page, a flick riffles through. */
 const STEP = 26;
-/** Where the page holds still while flipping (from the top of the scroll area). */
-const STICKY_TOP = 100;
+/**
+ * Where the page holds still while flipping. Sticky offsets count from the scroll area's
+ * padding edge, which is already just under the top bar where the note's text starts.
+ */
+const STICKY_TOP = 0;
 
 /**
  * A flipbook inside the note: while it passes, the page stays put and turns with the
@@ -14,6 +17,7 @@ export default function Flipbook({ scrollRef }: { scrollRef: RefObject<HTMLDivEl
   const frames = useMemo(() => flipFrames(getFlipResult() ?? '？'), []);
   const [page, setPage] = useState(0);
   const outer = useRef<HTMLDivElement>(null);
+  const pageEl = useRef<HTMLPreElement>(null);
 
   useEffect(() => {
     const scroller = scrollRef.current;
@@ -21,9 +25,10 @@ export default function Flipbook({ scrollRef }: { scrollRef: RefObject<HTMLDivEl
     let raf = 0;
     const update = () => {
       raf = 0;
-      if (!outer.current) return;
-      const top = outer.current.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
-      const p = Math.floor((STICKY_TOP - top) / STEP);
+      if (!outer.current || !pageEl.current) return;
+      // How far the page has been held back from its track = how far it has been flipped.
+      const held = pageEl.current.getBoundingClientRect().top - outer.current.getBoundingClientRect().top;
+      const p = Math.floor(held / STEP);
       setPage(Math.max(0, Math.min(FLIP_FRAMES - 1, p)));
     };
     const onScroll = () => {
@@ -43,7 +48,7 @@ export default function Flipbook({ scrollRef }: { scrollRef: RefObject<HTMLDivEl
       className="flipbook"
       style={{ height: FLIP_FRAMES * STEP + FLIP_ROWS * FLIP_LINE }}
     >
-      <pre className="flipbook-page" style={{ top: STICKY_TOP, fontSize: FLIP_FONT, lineHeight: `${FLIP_LINE}px` }}>
+      <pre ref={pageEl} className="flipbook-page" style={{ top: STICKY_TOP, fontSize: FLIP_FONT, lineHeight: `${FLIP_LINE}px` }}>
         {frames[page]}
       </pre>
     </div>
