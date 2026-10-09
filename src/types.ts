@@ -43,10 +43,15 @@ export interface DrawingBlock {
   fullCanvas?: boolean;
 }
 
-/** A scroll-driven flipbook that ends on the last secret input (see lib/flipbook). */
+/**
+ * A scroll-driven reveal of the last secret input (see lib/flipbook and lib/motionReveal):
+ * flip = a pinned flipbook page; flicker / parallax = a long list that really scrolls, the
+ * answer showing only while it moves.
+ */
 export interface FlipbookBlock {
   id: string;
   type: 'flipbook';
+  style?: 'flip' | 'flicker' | 'parallax';
 }
 
 export type Block = TextBlock | CheckBlock | ImageBlock | DrawingBlock | FlipbookBlock;
