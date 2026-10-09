@@ -34,6 +34,7 @@ export const setFlipResult = (text: string) => write(RESULT_KEY, text);
 
 /** The page is a grid of full-width characters laid out exactly like the note's text. */
 export const FLIP_COLS = 20;
+/** Default page height in lines; the page is sized to the screen when shown. */
 export const FLIP_ROWS = 24;
 /** Note text: 17px characters on 24px lines. */
 export const FLIP_FONT = 17;
@@ -47,17 +48,17 @@ const JUNK = '的一是了我不人在他有這中大來上個國到說們為子
 
 /** What the page shows before it starts flipping: an ordinary paragraph of the notes. */
 const PARAGRAPH =
-  '我照著做了好幾次，發現一個很奇怪的現象：每次心裡先想好一個答案再往下滑，眼睛就會不自覺地去找跟它有關的字，好像整頁文字都在配合我。作者說這叫做選擇性注意，大腦會把跟目標有關的東西放大，其他的就自動忽略，所以我們常常覺得巧合特別多。書裡還提到一個有趣的實驗：請受試者快速翻一本書，再問他們剛剛看到了什麼，大部分人都說得出好幾個詞，但那些詞其實是他們心裡本來就在想的，而不是書上真的特別明顯。我覺得這一段寫得很好，因為它讓我開始懷疑，平常以為是自己看見的東西，有多少其實是自己想看見的。後面作者又舉了幾個廣告和新聞標題的例子，說明同一句話換一個順序或一個用詞，讀的人留下的印象就完全不同。這也讓我想起小時候玩過的手翻書，每一頁只差一點點，快速翻過去的時候，靜止的圖就好像真的動了起來，其實全部都是眼睛和大腦一起完成的。';
+  '我照著做了好幾次，發現一個很奇怪的現象：每次心裡先想好一個答案再往下滑，眼睛就會不自覺地去找跟它有關的字，好像整頁文字都在配合我。作者說這叫做選擇性注意，大腦會把跟目標有關的東西放大，其他的就自動忽略，所以我們常常覺得巧合特別多。書裡還提到一個有趣的實驗：請受試者快速翻一本書，再問他們剛剛看到了什麼，大部分人都說得出好幾個詞，但那些詞其實是他們心裡本來就在想的，而不是書上真的特別明顯。我覺得這一段寫得很好，因為它讓我開始懷疑，平常以為是自己看見的東西，有多少其實是自己想看見的。後面作者又舉了幾個廣告和新聞標題的例子，說明同一句話換一個順序或一個用詞，讀的人留下的印象就完全不同。這也讓我想起小時候玩過的手翻書，每一頁只差一點點，快速翻過去的時候，靜止的圖就好像真的動了起來，其實全部都是眼睛和大腦一起完成的。讀到這裡我停下來想了很久，如果連看見都不太可靠，那我們平常說的直覺又是什麼？作者的答案是，直覺其實是大量經驗累積出來的捷徑，它大多數時候都很好用，只是在少數情況下會把我們帶到完全錯誤的方向。他建議遇到重要的決定時，先把第一個想到的答案寫下來，過一段時間再回頭看，通常會發現當下的想法比自己以為的還要受到環境影響。我覺得這個方法很實用，打算之後試試看，順便把結果也記在這裡。另外書裡有一句話我很喜歡：我們不是看到世界本來的樣子，而是看到我們本來的樣子。剛讀到的時候覺得有點玄，後來想想，每個人對同一件事的記憶都不太一樣，或許就是因為大家心裡本來就裝著不同的東西。下次再讀一次的時候，我想把每一章的重點整理成一張表，比較容易回頭複習，也可以拿來跟朋友討論。';
 
 /** Closing punctuation a line should not start with (the browser avoids it too). */
 const NO_LINE_START = '，。、：；！？」）』';
 
-/** The paragraph broken into FLIP_ROWS × FLIP_COLS cells like the note's own line wrapping. */
-function paragraphCells(): string[] {
+/** The paragraph broken into rows × FLIP_COLS cells like the note's own line wrapping. */
+function paragraphCells(rows: number): string[] {
   const chars = [...PARAGRAPH];
   const cells: string[] = [];
   let i = 0;
-  for (let r = 0; r < FLIP_ROWS; r++) {
+  for (let r = 0; r < rows; r++) {
     let row = chars.slice(i, i + FLIP_COLS);
     // Keep punctuation off the start of the next line: carry the last character down with it.
     if (NO_LINE_START.includes(chars[i + FLIP_COLS] ?? '')) row = row.slice(0, -1);
@@ -84,32 +85,33 @@ const hash = (text: string) => [...text].reduce((h, c) => (h * 31 + c.codePointA
  * Where each character of the answer goes, in cells: one or two characters one above the
  * other at full width, more in two columns.
  */
-function slots(n: number): { x: number; y: number; w: number; h: number }[] {
+function slots(n: number, pageRows: number): { x: number; y: number; w: number; h: number }[] {
   const out: { x: number; y: number; w: number; h: number }[] = [];
   if (n <= 2) {
-    const h = 11;
-    const top = Math.round((FLIP_ROWS - n * h) / 2);
+    // Square would be 14 lines (20 × 17px wide, 24px lines); squash to fit short screens.
+    const h = Math.min(14, Math.floor((pageRows - 2) / 2));
+    const top = Math.round((pageRows - n * h) / 2);
     for (let k = 0; k < n; k++) out.push({ x: 0, y: top + k * h, w: FLIP_COLS, h });
     return out;
   }
   const rows = Math.ceil(n / 2);
-  const h = n <= 4 ? 8 : 6;
-  const top = Math.round((FLIP_ROWS - rows * h) / 2);
+  const h = Math.min(n <= 4 ? 8 : 7, Math.floor((pageRows - 2) / rows));
+  const top = Math.round((pageRows - rows * h) / 2);
   for (let k = 0; k < n; k++) out.push({ x: (k % 2) * 10, y: top + Math.floor(k / 2) * h, w: 10, h });
   return out;
 }
 
 /** Which cells are “ink” for `text`, rendered with a bold system font (fill + outline). */
-export function answerMask(text: string): boolean[] {
-  const mask = new Array<boolean>(FLIP_COLS * FLIP_ROWS).fill(false);
+export function answerMask(text: string, rows = FLIP_ROWS): boolean[] {
+  const mask = new Array<boolean>(FLIP_COLS * rows).fill(false);
   const canvas = document.createElement('canvas');
   canvas.width = FLIP_COLS;
-  canvas.height = FLIP_ROWS;
+  canvas.height = rows;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) return mask;
   const chars = [...text];
   const family = '-apple-system, "PingFang TC", "Heiti TC", "Noto Sans CJK TC", sans-serif';
-  slots(chars.length).forEach((slot, k) => {
+  slots(chars.length, rows).forEach((slot, k) => {
     // Draw in a square box of side slot.w, squashed to the slot's height (cells are tall).
     ctx.setTransform(1, 0, 0, slot.h / slot.w, slot.x, slot.y);
     ctx.font = `900 ${slot.w - 1}px ${family}`;
@@ -119,19 +121,19 @@ export function answerMask(text: string): boolean[] {
     ctx.strokeText(chars[k], slot.w / 2, slot.w / 2 + 0.5);
     ctx.fillText(chars[k], slot.w / 2, slot.w / 2 + 0.5);
   });
-  const data = ctx.getImageData(0, 0, FLIP_COLS, FLIP_ROWS).data;
+  const data = ctx.getImageData(0, 0, FLIP_COLS, rows).data;
   for (let i = 0; i < mask.length; i++) mask[i] = data[i * 4 + 3] > 80;
   return mask;
 }
 
 /**
- * The flipbook pages for `text`: FLIP_FRAMES strings of FLIP_ROWS lines. The first page is
+ * The flipbook pages for `text`: FLIP_FRAMES strings of `rows` lines. The first page is
  * the plain paragraph; each cell then scrambles at its own moment and later settles, to a
  * dense character if it is part of the answer or to a blank otherwise.
  */
-export function flipFrames(text: string): string[] {
-  const mask = answerMask(text);
-  const para = paragraphCells();
+export function flipFrames(text: string, rows = FLIP_ROWS): string[] {
+  const mask = answerMask(text, rows);
+  const para = paragraphCells(rows);
   const rand = rng(hash(text));
   const scramble = mask.map(() => 0.03 + rand() * 0.4);
   // Blanks clear a little before the ink fills in, so the answer emerges from the noise.

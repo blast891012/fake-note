@@ -37,13 +37,14 @@ export const parseFlingWords = (text: string) => text.split(/[\s、,，/]+/).fil
 export const getFlingListNoteId = () => read(NOTE_KEY);
 export const setFlingListNoteId = (id: string) => write(NOTE_KEY, id);
 
-/** The fling list note: a title, then every country followed by FLING_GAP blank lines. */
+/**
+ * The fling list note: a title, then every country followed by FLING_GAP blank lines. The
+ * blank lines after each item are one multi-line block, keeping the note to ~390 blocks.
+ */
 export function flingListBlocks(): Block[] {
   const line = (text: string): Block => ({ id: uid(), type: 'text', text });
+  const gap = '\n'.repeat(FLING_GAP - 1);
   const out: Block[] = [line(FLING_LIST_TITLE)];
-  for (const c of COUNTRIES) {
-    out.push(line(c));
-    for (let i = 0; i < FLING_GAP; i++) out.push(line(''));
-  }
+  for (const c of COUNTRIES) out.push(line(c), line(gap));
   return out;
 }
