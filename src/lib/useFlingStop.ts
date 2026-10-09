@@ -18,7 +18,7 @@ export function setFlingStop(on: boolean) {
 
 /** iOS momentum: velocity decays by 0.998 per ms, so it coasts about v × 500 ms. */
 const TAU = 500;
-/** Finger speed (px/ms) that counts as a fling. */
+/** Finger speed (px/ms) that counts as a fling by default. */
 const MIN_FLING = 0.8;
 
 /**
@@ -34,6 +34,8 @@ export function useFlingStop(
   land: (blockId: string, lineEl: HTMLElement) => boolean,
   /** Furthest the stop may be moved from where it would naturally end (px). */
   maxNudge = 40,
+  /** Release speed (px/ms) that counts: lower lets a gentle swipe trigger it too. */
+  minSpeed = MIN_FLING,
 ) {
   const landRef = useRef(land);
   landRef.current = land;
@@ -69,7 +71,7 @@ export function useFlingStop(
       const dt = last.t - first.t;
       if (dt <= 0) return;
       const v = -(last.y - first.y) / dt; // scroll px per ms (finger up = scroll down)
-      if (Math.abs(v) < MIN_FLING) return;
+      if (Math.abs(v) < minSpeed) return;
 
       const y0 = scroller.scrollTop;
       const max = scroller.scrollHeight - scroller.clientHeight;
@@ -121,5 +123,5 @@ export function useFlingStop(
       scroller.removeEventListener('touchend', onEnd);
       stopAnimation();
     };
-  }, [scrollRef, enabled, maxNudge]);
+  }, [scrollRef, enabled, maxNudge, minSpeed]);
 }
