@@ -122,6 +122,9 @@ const CARD_GLYPHS: Record<string, Glyph> = {
 };
 Object.assign(DIGITS, CARD_GLYPHS);
 
+/** A plain vertical line (no flag like a 1): two of them make the “ll” prediction you turn into arrows. */
+DIGITS.l = { w: 24, strokes: [[[14, 0], [12, 20], [12, 60], [11, 110], [9, 150], [8, 190]]] };
+
 /** 不可能, in the same units (square, so write them at about half scale). */
 const HANZI: Record<string, Glyph> = {
   不: {

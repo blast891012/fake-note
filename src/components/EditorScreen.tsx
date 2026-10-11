@@ -875,11 +875,11 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
   }, []);
 
   const newElevenNote = () => {
-    const block = handwritingBlock('11');
+    const block = handwritingBlock('ll'); // two plain lines, to be drawn into arrows
     if (!block) return;
     setP11Note(actions.createNote(note.folderId, [block, textBlock()]), block.strokes.length);
     setP11Result(null);
-    overlay.toast('11 note created');
+    overlay.toast('ll note created');
   };
 
   const toggleFlingStop = () => {
@@ -912,7 +912,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
         {
           label: '11 Prediction',
           detail: 'Tap “Notes” in the list to read two digits',
-          submenu: [[{ label: 'New 11 Note', detail: 'Handwritten 11; the answer waits one screen below', onSelect: newElevenNote }]],
+          submenu: [[{ label: 'New 11 Note', detail: 'Two lines (ll); the answer waits one screen below', onSelect: newElevenNote }]],
         },
         {
           label: 'Fling List',
