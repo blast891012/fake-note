@@ -10,6 +10,8 @@ import { DELETED_FOLDER_ID, DEFAULT_FOLDER_ID, type Note, type SortBy } from '..
 import { dateGroup, rowDate } from '../lib/date';
 import { matchesQuery, noteThumbnail, notePreview, noteTitle } from '../lib/note';
 import type { SwipeDir } from '../lib/magic';
+import { listenForDigits, requestMotionPermission } from '../lib/motionInput';
+import { getP11NoteId, p11Time, setP11Result } from '../lib/predict11';
 
 const SORT_LABELS: Record<SortBy, string> = { edited: 'Date Edited', created: 'Date Created', title: 'Title' };
 
@@ -33,6 +35,56 @@ export default function NotesListScreen({ folderId }: { folderId: string }) {
   // Secret number trick: while a trick is pending, remember the direction of the first
   // swipe on this list. Listeners are passive and never block anything, so scrolling,
   // swipe actions and taps behave exactly as usual.
+  // 11 prediction: tap the “Notes” title to read two digits by motion; the prediction
+  // note's row time shows them, and a swipe on the list clears and starts over.
+  const p11Id = getP11NoteId();
+  const [p11Digits, setP11Digits] = useState<number[] | null>(null);
+  const p11Stop = useRef<(() => void) | null>(null);
+  const p11Listen = () => {
+    p11Stop.current?.();
+    setP11Result(null);
+    setP11Digits([]);
+    p11Stop.current = listenForDigits(
+      2,
+      ([a, b]) => {
+        p11Stop.current = null;
+        setP11Digits([a, b]);
+        setP11Result(a * 10 + b);
+      },
+      (st) => setP11Digits(st.digits),
+    );
+  };
+  const p11Start = () => {
+    if (!p11Id || !data.notes.some((n) => n.id === p11Id && n.deletedAt === null)) return;
+    void requestMotionPermission().then((ok) => {
+      if (ok) p11Listen();
+    });
+  };
+  const p11Active = useRef(false);
+  p11Active.current = p11Digits !== null;
+  useEffect(() => () => p11Stop.current?.(), []);
+  useEffect(() => {
+    const el = pageRef.current;
+    if (!el) return;
+    let startY: number | null = null;
+    const down = (e: TouchEvent) => {
+      startY = p11Active.current ? e.touches[0].clientY : null;
+    };
+    const move = (e: TouchEvent) => {
+      if (startY === null || Math.abs(e.touches[0].clientY - startY) < 30) return;
+      startY = null;
+      p11ListenRef.current(); // a swipe: forget what was read and listen again
+    };
+    el.addEventListener('touchstart', down, { passive: true });
+    el.addEventListener('touchmove', move, { passive: true });
+    return () => {
+      el.removeEventListener('touchstart', down);
+      el.removeEventListener('touchmove', move);
+    };
+  }, []);
+  const p11ListenRef = useRef(p11Listen);
+  p11ListenRef.current = p11Listen;
+
   const { pendingTrick } = nav;
   useEffect(() => {
     const el = pageRef.current;
@@ -173,6 +225,9 @@ export default function NotesListScreen({ folderId }: { folderId: string }) {
       if (i === 1) void deleteForever([note.id]);
       return;
     }
+    p11Stop.current?.(); // stop reading once a note is opened
+    p11Stop.current = null;
+    setP11Digits(null);
     nav.push({ kind: 'note', noteId: note.id });
   };
 
@@ -280,7 +335,11 @@ export default function NotesListScreen({ folderId }: { folderId: string }) {
           <div className="row-main">
             <div className="row-title">{noteTitle(note)}</div>
             <div className="row-sub">
-              <span className="row-date">{rowDate(tsOf(note))}</span>
+              <span className="row-date">
+                {note.id === p11Id && p11Digits && /^\d\d:\d\d$/.test(rowDate(tsOf(note)))
+                  ? p11Time(rowDate(tsOf(note)), p11Digits)
+                  : rowDate(tsOf(note))}
+              </span>
               <span className="row-preview">{locked ? 'Locked' : notePreview(note)}</span>
             </div>
           </div>
@@ -321,7 +380,7 @@ export default function NotesListScreen({ folderId }: { folderId: string }) {
         }}
       >
         <header className="large-header">
-          <h1>{title}</h1>
+          <h1 onClick={p11Start}>{title}</h1>
           <div className="count">{notes.length} {notes.length === 1 ? 'Note' : 'Notes'}</div>
         </header>
         {isDeleted && notes.length > 0 && !query && (

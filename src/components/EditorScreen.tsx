@@ -37,6 +37,7 @@ import { handwritingWidth, handwrittenNumber } from '../lib/handwriting';
 import { COUNTRY_CODES } from '../lib/countryCodes';
 import { flipbookNoteBlocks, getFlipResult, getRevealMode, setFlipResult, setRevealMode, type RevealMode } from '../lib/flipbook';
 import Flipbook from './Flipbook';
+import { getP11NoteId, getP11Result, setP11Note, setP11Result, withAnswer } from '../lib/predict11';
 import { activeTemplate, findTemplateNote, matchForcedItem, templateBlocks, templateLines } from '../lib/magic';
 import { getFlingStop, setFlingStop, useFlingStop } from '../lib/useFlingStop';
 import {
@@ -858,6 +859,29 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
     if (text !== null && parseFlingWords(text).length) setFlingWordsText(text);
   };
 
+  // ----- 11 prediction: the answer read on the list is written below the 11 when opened -----
+
+  useEffect(() => {
+    if (note.id !== getP11NoteId()) return;
+    const n = getP11Result();
+    if (n === null) return;
+    setP11Result(null);
+    const i = blocks.findIndex((b) => b.type === 'drawing');
+    const b = blocks[i];
+    if (!b || b.type !== 'drawing') return;
+    const next = withAnswer(b, n, window.innerHeight);
+    if (next) actions.setBlocks(note.id, blocks.map((x, j) => (j === i ? next : x)), false); // no date change
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const newElevenNote = () => {
+    const block = handwritingBlock('11');
+    if (!block) return;
+    setP11Note(actions.createNote(note.folderId, [block, textBlock()]), block.strokes.length);
+    setP11Result(null);
+    overlay.toast('11 note created');
+  };
+
   const toggleFlingStop = () => {
     setFlingStop(!flingStop);
     setFlingStopState(!flingStop);
@@ -885,6 +909,11 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
         sensitivityItem(),
         liftBoostItem(),
         revealItem(),
+        {
+          label: '11 Prediction',
+          detail: 'Tap “Notes” in the list to read two digits',
+          submenu: [[{ label: 'New 11 Note', detail: 'Handwritten 11; the answer waits one screen below', onSelect: newElevenNote }]],
+        },
         {
           label: 'Fling List',
           detail: parseFlingWords(getFlingWordsText()).join(' · '),
