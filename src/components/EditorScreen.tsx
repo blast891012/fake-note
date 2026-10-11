@@ -360,10 +360,37 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
       return;
     }
     if (!out) return;
-    const block: DrawingBlock = { id: uid(), type: 'drawing', strokes, canvasWidth, ...out };
     // A brand-new empty note becomes a handwritten note.
-    if (blocks.length === 1 && isLine(blocks[0]) && !blocks[0].text) commit([block, blocks[0]]);
+    const emptyNote = blocks.length === 1 && isLine(blocks[0]) && !blocks[0].text;
+    const block = placedDrawing(strokes, canvasWidth, emptyNote) ?? { id: uid(), type: 'drawing', strokes, canvasWidth, ...out };
+    if (emptyNote) commit([block, blocks[0]]);
     else insertMedia([block]);
+  };
+
+  /**
+   * A new drawing that stays where it was drawn: the strokes are shifted to the screen
+   * position the block will take in the note (top of the note, or below the line it is
+   * inserted after) and kept uncropped. Null when the ink reaches above that point, in which
+   * case the drawing is cropped to its ink as before.
+   */
+  const placedDrawing = (strokes: Stroke[], canvasWidth: number, emptyNote: boolean): DrawingBlock | null => {
+    const margin = 8; // .block.media
+    let anchor: number | undefined;
+    if (emptyNote) {
+      anchor = scrollRef.current?.querySelector('.note-body')?.getBoundingClientRect().top;
+    } else {
+      let i = focusIndex();
+      if (i < 0) i = blocks.length - 1;
+      const b = blocks[i];
+      const el = b ? (isLine(b) ? refs.current.get(b.id) : mediaRefs.current.get(b.id)) : undefined;
+      anchor = el?.getBoundingClientRect().bottom;
+    }
+    if (anchor === undefined) return null;
+    const top = anchor + margin;
+    if (drawingOriginY(strokes) < top) return null;
+    const shifted = strokes.map((st) => ({ ...st, points: st.points.map((v, k) => (k % 3 === 1 ? v - top : v)) }));
+    const out = exportDrawing(shifted, canvasWidth, false);
+    return out ? { id: uid(), type: 'drawing', strokes: shifted, canvasWidth, fullCanvas: true, ...out } : null;
   };
 
   /** Open an existing drawing with its strokes at the same screen position as in the note. */
@@ -442,11 +469,16 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
   const endPress = () => window.clearTimeout(pressTimer.current);
 
   /** A drawing block with `text` (digits, A, ♠♥♦♣, 不可能) handwritten mid-screen. */
-  const handwritingBlock = (text: string, scale = 1): DrawingBlock | null => {
+  /** After the secret input: close the keypad and stay in view mode (no keyboard). */
+  const enterViewMode = () => {
     setPicker(false);
     noFocusUntil.current = Date.now() + 800;
     pendingFocus.current = null;
     (document.activeElement as HTMLElement | null)?.blur();
+  };
+
+  const handwritingBlock = (text: string, scale = 1): DrawingBlock | null => {
+    enterViewMode();
     const w = window.innerWidth;
     const contentTop = scrollRef.current ? parseFloat(getComputedStyle(scrollRef.current).paddingTop) || 0 : 0;
     const strokes = handwrittenNumber(text, w / 2, window.innerHeight * 0.47 - contentTop, Math.min(1.1, w / 393) * scale);
@@ -454,8 +486,80 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
     return out ? { id: uid(), type: 'drawing', strokes, canvasWidth: w, fullCanvas: true, ...out } : null;
   };
 
-  /** Writes `text` into the note as mid-screen handwriting, in view mode. Returns the block id. */
+  /** The drawing block that is most visible on screen, if any. */
+  const visibleDrawing = (): DrawingBlock | undefined => {
+    let best: DrawingBlock | undefined;
+    let bestVisible = 0;
+    for (const b of blocks) {
+      if (b.type !== 'drawing') continue;
+      const rect = mediaRefs.current.get(b.id)?.getBoundingClientRect();
+      if (!rect) continue;
+      const visible = Math.min(rect.bottom, window.innerHeight) - Math.max(rect.top, 0);
+      if (visible > bestVisible) {
+        bestVisible = visible;
+        best = b;
+      }
+    }
+    return best;
+  };
+
+  /**
+   * Adds `text` as mid-screen handwriting into drawing `b` (on top of what is drawn there),
+   * keeping `b`'s existing ink where it is. Returns the new block and where the added strokes are.
+   */
+  const overlayHandwriting = (
+    b: DrawingBlock,
+    base: Stroke[],
+    text: string,
+    scale: number,
+  ): { block: DrawingBlock; start: number; count: number } | null => {
+    const img = mediaRefs.current.get(b.id);
+    if (!img) return null;
+    const rect = img.getBoundingClientRect();
+    const k = rect.width / (b.canvasWidth || rect.width);
+    const origin = drawingOriginY(b.strokes, !b.fullCanvas);
+    const w = window.innerWidth;
+    const screen = handwrittenNumber(text, w / 2, window.innerHeight * 0.47, Math.min(1.1, w / 393) * scale);
+    // Screen → this drawing's stroke coordinates.
+    let added = screen.map((st) => ({
+      ...st,
+      width: st.width / k,
+      points: st.points.map((v, i) => (i % 3 === 0 ? (v - rect.left) / k : i % 3 === 1 ? (v - rect.top) / k + origin : v)),
+    }));
+    // Never reach above the existing ink's top: the image would grow upwards and push it down.
+    let minAdded = Infinity;
+    for (const st of added) for (let i = 1; i < st.points.length; i += 3) minAdded = Math.min(minAdded, st.points[i] - st.width);
+    let floor = 0;
+    if (!b.fullCanvas) {
+      floor = Infinity;
+      for (const st of base) {
+        if (st.tool === 'eraser') continue;
+        for (let i = 1; i < st.points.length; i += 3) floor = Math.min(floor, st.points[i] - st.width);
+      }
+      if (!Number.isFinite(floor)) floor = 0;
+    }
+    const lift = floor - minAdded;
+    if (lift > 0) added = added.map((st) => ({ ...st, points: st.points.map((v, i) => (i % 3 === 1 ? v + lift : v)) }));
+    const strokes = [...base, ...added];
+    const out = exportDrawing(strokes, b.canvasWidth, !b.fullCanvas);
+    if (!out) return null;
+    return { block: { ...b, strokes, ...out }, start: base.length, count: added.length };
+  };
+
+  /**
+   * Writes `text` as mid-screen handwriting, in view mode: on top of the drawing on screen if
+   * there is one, otherwise as its own block. Returns a token for replaceHandwriting.
+   */
   const writeHandwriting = (text: string, scale = 1): string | null => {
+    const target = visibleDrawing();
+    if (target) {
+      const merged = overlayHandwriting(target, target.strokes, text, scale);
+      enterViewMode();
+      if (merged) {
+        commit(blocks.map((b) => (b.id === target.id ? merged.block : b)));
+        return `${target.id}@${merged.start}:${merged.count}`;
+      }
+    }
     const block = handwritingBlock(text, scale);
     if (!block) return null;
     const hasContent = blocks.some((b) => !isLine(b) || b.text.trim());
@@ -464,11 +568,21 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
     return block.id;
   };
 
-  /** Swaps the handwriting in block `id` for `text`, in the same place (or writes it anew). */
-  const replaceHandwriting = (id: string | null, text: string) => {
+  /** Swaps the handwriting written by writeHandwriting (token) for `text`, in the same place. */
+  const replaceHandwriting = (token: string | null, text: string) => {
+    const [id, range] = (token ?? '').split('@');
     const i = id ? blocks.findIndex((b) => b.id === id) : -1;
-    if (i < 0) {
+    const b = blocks[i];
+    if (i < 0 || !b) {
       writeHandwriting(text);
+      return;
+    }
+    if (range && b.type === 'drawing') {
+      // Overlaid on a drawing: take out just the placeholder strokes, add the answer.
+      const [start, count] = range.split(':').map(Number);
+      const base = b.strokes.filter((_, j) => j < start || j >= start + count);
+      const merged = overlayHandwriting(b, base, text, 1);
+      if (merged) commit(blocks.map((x) => (x.id === id ? merged.block : x)));
       return;
     }
     const block = handwritingBlock(text);
