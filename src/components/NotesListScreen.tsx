@@ -10,8 +10,8 @@ import { DELETED_FOLDER_ID, DEFAULT_FOLDER_ID, type Note, type SortBy } from '..
 import { dateGroup, rowDate } from '../lib/date';
 import { matchesQuery, noteThumbnail, notePreview, noteTitle } from '../lib/note';
 import type { SwipeDir } from '../lib/magic';
-import { listenForDigits, requestMotionPermission } from '../lib/motionInput';
-import { getP11NoteId, p11Time, setP11Result } from '../lib/predict11';
+import { cardClassifier, getMotionMode, listenForDigits, requestMotionPermission } from '../lib/motionInput';
+import { getP11NoteId, p11Answer, p11Time, setP11Result } from '../lib/predict11';
 
 const SORT_LABELS: Record<SortBy, string> = { edited: 'Date Edited', created: 'Date Created', title: 'Title' };
 
@@ -44,14 +44,17 @@ export default function NotesListScreen({ folderId }: { folderId: string }) {
     p11Stop.current?.();
     setP11Result(null);
     setP11Digits([]);
+    // Read as the current Motion Mode does: number, card (suit, then rank) or country code.
+    const mode = getMotionMode();
     p11Stop.current = listenForDigits(
       2,
       ([a, b]) => {
         p11Stop.current = null;
         setP11Digits([a, b]);
-        setP11Result(a * 10 + b);
+        setP11Result(p11Answer(mode, a, b));
       },
       (st) => setP11Digits(st.digits),
+      mode === 'card' ? cardClassifier : undefined,
     );
   };
   const p11Start = () => {

@@ -864,7 +864,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
   useEffect(() => {
     if (note.id !== getP11NoteId()) return;
     const n = getP11Result();
-    if (n === null) return;
+    if (!n) return;
     setP11Result(null);
     const i = blocks.findIndex((b) => b.type === 'drawing');
     const b = blocks[i];
