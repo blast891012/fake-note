@@ -7,7 +7,9 @@
  * part of the number is in view.
  */
 
-import type { Block } from '../types';
+import type { Block, DrawingBlock, Stroke } from '../types';
+import { exportDrawing } from './drawing';
+import { handwrittenNumber } from './handwriting';
 import { getP11Result } from './predict11';
 import { uid } from './id';
 
@@ -229,14 +231,66 @@ function neutralRows(aspect: number, rows: number): PlateCell[][] {
   );
 }
 
+/** Height of a handwritten digit, in px, before each digit's own variation. */
+const DIGIT = 30;
+/**
+ * Pen width: a marker rather than a fine pen. Under the filter the hidden number is only as
+ * dark as the ink of the little digits that make it up, so heavier strokes show it better.
+ */
+const PEN = 4.4;
+const jitter = (a: number) => (Math.random() * 2 - 1) * a;
+
+/**
+ * The plate as pen strokes, `width` wide with its top-left corner at (left, top). Written by
+ * hand: every digit sits a little off its cell and varies a little in size, and now and then
+ * one comes out clearly bigger or smaller, as when writing quickly. Varies on every call.
+ */
+export function plateStrokes(answer: string | null, width: number, rows: number, left = 0, top = 0): Stroke[] {
+  const cellW = width / PLATE_COLS;
+  const strokes: Stroke[] = [];
+  plateRows(answer, PLATE_LINE / cellW, rows).forEach((row, r) =>
+    row.forEach((cell) => {
+      const size = Math.random() < 0.2 ? 1 + (Math.random() < 0.5 ? -1 : 1) * (0.2 + Math.random() * 0.12) : 1 + jitter(0.08);
+      const x = left + cell.x * cellW + jitter(cellW * 0.06);
+      const y = top + (r + 0.5) * PLATE_LINE + jitter(PLATE_LINE * 0.05) + (size - 1) * DIGIT * 0.3;
+      for (const st of handwrittenNumber(cell.ch, x, y, (DIGIT * size) / 168)) {
+        strokes.push({ ...st, color: cell.color, width: PEN });
+      }
+    }),
+  );
+  return strokes;
+}
+
+/** Side margin of the note's text; drawings span the whole screen width. */
+const NOTE_MARGIN = 20;
+
+/**
+ * The plate as a handwritten drawing in the note, so it can be drawn on like any other: the
+ * plate's strokes, then `extra` (whatever was drawn on it).
+ */
+export function plateDrawing(
+  answer: string | null,
+  rows: number,
+  canvasWidth: number,
+  extra: Stroke[] = [],
+  id = uid(),
+): DrawingBlock | null {
+  const digits = plateStrokes(answer, canvasWidth - 2 * NOTE_MARGIN, rows, NOTE_MARGIN, 0);
+  const strokes = [...digits, ...extra];
+  const out = exportDrawing(strokes, canvasWidth, false);
+  if (!out) return null;
+  return { id, type: 'drawing', strokes, canvasWidth, fullCanvas: true, plate: { rows, strokes: digits.length, shown: answer }, ...out };
+}
+
 /**
  * The filter template note: a counting exercise, with the plate as the written numbers.
  * `rows` is fixed now (see plateRowsFor), so the text's last number always matches the plate.
  */
-export function plateNoteBlocks(rows: number): Block[] {
+export function plateNoteBlocks(rows: number, canvasWidth: number): Block[] {
   const last = plateLastNumber(rows);
   const before = `New Note\n從 1 寫到 ${last}，不空格、不停筆。`;
   const after = `寫到 ${last} 花了 3 分 20 秒。\n下次試試看寫到 ${last * 2}。`;
   const lines = (text: string): Block[] => text.split('\n').map((t) => ({ id: uid(), type: 'text', text: t }));
-  return [...lines(before), { id: uid(), type: 'plate', rows }, ...lines(after)];
+  const plate = plateDrawing(null, rows, canvasWidth);
+  return [...lines(before), ...(plate ? [plate] : []), ...lines(after)];
 }

@@ -41,6 +41,12 @@ export interface DrawingBlock {
   height: number;
   /** Rendered from the top of the canvas (not cropped), keeping its on-screen position. */
   fullCanvas?: boolean;
+  /**
+   * A filter note's plate (see lib/plate): its first `strokes` strokes are the coloured digits,
+   * redrawn on each opening; anything drawn after them is kept. `shown` is the number they hid
+   * last time (null: neutral colours).
+   */
+  plate?: { rows: number; strokes: number; shown: string | null };
 }
 
 /** A scroll-driven flipbook that ends on the last secret input (see lib/flipbook). */
