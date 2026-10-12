@@ -12,10 +12,10 @@ import { handwrittenNumber } from './handwriting';
 import { uid } from './id';
 
 /**
- * Digits the size a person writes with a finger (about 38px tall): 11 to a row, rows 50px
+ * Digits the size a person writes with a finger (about 38px tall): at most 10 to a row, rows 50px
  * apart, with no gaps between them so the hidden number has no blank columns.
  */
-export const PLATE_COLS = 11;
+export const PLATE_COLS = 10;
 export const PLATE_ROWS = 21;
 export const PLATE_LINE = 50;
 /** Pen width of the hidden number, in cells. */
@@ -23,10 +23,11 @@ const PEN_CELLS = 2.8;
 const PEN_CELLS_SIDEWAYS = 1.7;
 
 /**
- * Colours that turn dark under a red filter: blues only. Green and cyan were dropped because
- * they stand out most against the warm colours to the naked eye.
+ * Colours that turn dark under a red filter: blues only, and only those with almost no red
+ * (R ≤ 48), so every digit of the hidden number goes fully black. Green and cyan were dropped
+ * because they stand out most against the warm colours to the naked eye.
  */
-const DARK = ['#2979ff', '#448aff', '#3d5afe', '#536dfe', '#2962ff'];
+const DARK = ['#2962ff', '#2979ff', '#304ffe', '#1e88e5', '#1565c0'];
 /**
  * Full-red colours that vanish under the filter, weighted towards magenta and pink-violet so the
  * blues always have neighbours of a similar hue.

@@ -4,8 +4,11 @@ import { PLATE_COLS, PLATE_LINE, plateAnswer, plateRows } from '../lib/plate';
 
 /** Height of a handwritten digit, in px, before each digit's own variation. */
 const DIGIT = 37;
-/** Pen width: like the note's handwriting, a little heavier so dark digits read through the filter. */
-const PEN = 2.8;
+/**
+ * Pen width: a marker rather than a fine pen. Under the filter the hidden number is only as
+ * dark as the ink of the little digits that make it up, so heavier strokes show it better.
+ */
+const PEN = 4.4;
 const jitter = (a: number) => (Math.random() * 2 - 1) * a;
 
 /**
@@ -35,8 +38,8 @@ export default function Plate() {
     rows.forEach((row, r) =>
       row.forEach((cell) => {
         // Not on a ruler: each digit sits a little off its cell and comes out a little bigger or smaller.
-        const x = cell.x * cellW + jitter(cellW * 0.12);
-        const y = (r + 0.5) * PLATE_LINE + jitter(PLATE_LINE * 0.1);
+        const x = cell.x * cellW + jitter(cellW * 0.06);
+        const y = (r + 0.5) * PLATE_LINE + jitter(PLATE_LINE * 0.05);
         const strokes = handwrittenNumber(cell.ch, x, y, (DIGIT * (1 + jitter(0.12))) / 168);
         let d = '';
         for (const s of strokes) {
