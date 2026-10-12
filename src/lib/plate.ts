@@ -11,12 +11,12 @@ import { getFlipResult } from './flipbook';
 import { uid } from './id';
 
 /**
- * Digits the size a person writes with a finger (about 30px tall): 14 to a row, rows 40px
+ * Digits the size a person writes with a finger (about 38px tall): 11 to a row, rows 50px
  * apart, with no gaps between them so the hidden number has no blank columns.
  */
-export const PLATE_COLS = 14;
-export const PLATE_ROWS = 26;
-export const PLATE_LINE = 40;
+export const PLATE_COLS = 11;
+export const PLATE_ROWS = 21;
+export const PLATE_LINE = 50;
 
 /**
  * Colours that turn dark under a red filter: blues only. Green and cyan were dropped because

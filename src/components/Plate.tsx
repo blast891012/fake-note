@@ -3,9 +3,9 @@ import { handwrittenNumber } from '../lib/handwriting';
 import { PLATE_COLS, PLATE_LINE, PLATE_ROWS, plateAnswer, plateRows } from '../lib/plate';
 
 /** Height of a handwritten digit, in px, before each digit's own variation. */
-const DIGIT = 29;
+const DIGIT = 37;
 /** Pen width: like the note's handwriting, a little heavier so dark digits read through the filter. */
-const PEN = 2.4;
+const PEN = 2.8;
 const jitter = (a: number) => (Math.random() * 2 - 1) * a;
 
 /**
