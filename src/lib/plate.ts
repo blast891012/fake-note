@@ -44,7 +44,10 @@ function rng(seed: number) {
   };
 }
 
-/** The number to hide: the last secret input when it is a one- or two-digit number, else 2. */
+/**
+ * The number to hide: the last secret input when it is a one- or two-digit number, else 2.
+ * With two digits the red filter shows the first and the blue filter the second.
+ */
 export function plateAnswer(): string {
   const r = getFlipResult();
   return r && /^\d{1,2}$/.test(r) ? r : '2';
@@ -142,26 +145,53 @@ function counting(): string[][] {
 export const plateLastNumber = () => Number(counting().at(-1)!.at(-1));
 
 /**
+ * Two hidden numbers at once, one per filter. A digit's colour says which filter darkens it:
+ * through red only what has almost no red stays dark, through blue only what has almost no
+ * blue. Each class is a set of hues (all bright, R or B at 255 where they must vanish).
+ */
+const FOR_RED = ['#2962ff', '#2979ff', '#304ffe', '#1e88e5', '#1565c0']; // blue: dark under red only
+const FOR_BLUE = ['#ff3d00', '#ff6d00', '#ff9100', '#ffab00', '#ffc400']; // orange/amber: dark under blue only
+const FOR_BOTH = ['#00b300', '#1faa00', '#00a000', '#2e7d32']; // green: dark under both
+const FOR_NONE = ['#ff40ff', '#f070ff', '#ff66ff', '#f55cff', '#ff80ff', '#ff4dff']; // magenta: vanishes under both
+
+/**
  * The plate's rows. A row's digits are spread evenly across it (a row that could not take
  * the next number is only slightly looser), so there are no blank gaps. The digits never
- * change; only the colours depend on the hidden number. Inside it nearly every digit is
- * blue (a run is broken only after four); outside, lone blue decoys keep blue from belonging
- * to one area only.
+ * change; only the colours depend on the hidden number.
+ *
+ * One digit: red shows it. Inside it nearly every digit is blue (a run is broken only after
+ * four); outside, lone blue decoys keep blue from belonging to one area only.
+ * Two digits: red shows the first, blue the second. Each is decided on its own the same way,
+ * and a digit dark for both filters is green.
  */
 export function plateRows(text: string, aspect: number): PlateCell[][] {
-  const inside = mask(text, aspect);
-  const colour = rng(97 + [...text].reduce((h, c) => h * 31 + c.charCodeAt(0), 7));
+  const chars = [...text];
+  const two = chars.length === 2;
+  const inRed = mask(two ? chars[0] : text, aspect);
+  const inBlue = two ? mask(chars[1], aspect) : () => false;
+  const colour = rng(97 + chars.reduce((h, c) => h * 31 + c.charCodeAt(0), 7));
   const pick = (a: string[]) => a[Math.floor(colour() * a.length)];
   return counting().map((numbers, r) => {
     const digits = numbers.join('');
     const step = PLATE_COLS / digits.length;
-    let run = 0; // blue digits in a row just before this one
+    // Dark digits in a row just before this one, per filter.
+    let runRed = 0;
+    let runBlue = 0;
+    // The clock shape reads clearly enough to afford a decoy in every ten digits outside
+    // (fewer per filter with two, so the page is not crowded with both kinds).
+    const decoy = two ? 0.07 : 0.1;
+    const dark = (inside: boolean, run: number) =>
+      inside ? colour() < (run >= 4 ? 0.6 : 0.95) : run === 0 && colour() < decoy;
     return [...digits].map((ch, i) => {
       const x = (i + 0.5) * step;
-      // The clock shape reads clearly enough to afford a decoy in every ten digits outside.
-      const dark = inside(x, r) ? colour() < (run >= 4 ? 0.6 : 0.95) : run === 0 && colour() < 0.1;
-      run = dark ? run + 1 : 0;
-      return { ch, x, color: dark ? pick(DARK) : pick(LIGHT) };
+      const red = dark(inRed(x, r), runRed);
+      const blue = two && dark(inBlue(x, r), runBlue);
+      runRed = red ? runRed + 1 : 0;
+      runBlue = blue ? runBlue + 1 : 0;
+      const color = !two
+        ? red ? pick(DARK) : pick(LIGHT)
+        : pick(red && blue ? FOR_BOTH : red ? FOR_RED : blue ? FOR_BLUE : FOR_NONE);
+      return { ch, x, color };
     });
   });
 }
