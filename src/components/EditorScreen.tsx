@@ -37,6 +37,8 @@ import { handwritingWidth, handwrittenNumber } from '../lib/handwriting';
 import { COUNTRY_CODES } from '../lib/countryCodes';
 import { flipbookNoteBlocks, getFlipResult, getRevealMode, setFlipResult, setRevealMode, type RevealMode } from '../lib/flipbook';
 import Flipbook from './Flipbook';
+import Plate from './Plate';
+import { plateNoteBlocks } from '../lib/plate';
 import { SHOPPING_LIST, getP11NoteId, getP11Result, setP11FeedbackId, setP11Note, setP11Result, withAnswer } from '../lib/predict11';
 import { activeTemplate, findTemplateNote, matchForcedItem, templateBlocks, templateLines } from '../lib/magic';
 import { getFlingStop, setFlingStop, useFlingStop } from '../lib/useFlingStop';
@@ -1034,7 +1036,10 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
             onSelect: pick('flipbook'),
           },
         ],
-        [{ label: 'New Flipbook Note', onSelect: newFlipbookNote }],
+        [
+          { label: 'New Flipbook Note', onSelect: newFlipbookNote },
+          { label: 'New Filter Note', detail: 'Red / blue cellophane shows the number', onSelect: newPlateNote },
+        ],
       ],
     };
   };
@@ -1044,6 +1049,13 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
     const at = Date.now() - (3 + Math.random() * 3) * 86_400_000;
     actions.createNote(note.folderId, flipbookNoteBlocks(), at);
     overlay.toast('Flipbook note created');
+  };
+
+  /** Creates the filter template note: its hidden number is the last secret input (else 2). */
+  const newPlateNote = () => {
+    const at = Date.now() - (3 + Math.random() * 3) * 86_400_000;
+    actions.createNote(note.folderId, plateNoteBlocks(), at);
+    overlay.toast('Filter note created');
   };
 
   /** Long-press menu entry: pick the motion trigger level (lower = more sensitive). */
@@ -1346,6 +1358,13 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
               return (
                 <div key={b.id} className="block flip">
                   <Flipbook scrollRef={scrollRef} />
+                </div>
+              );
+            }
+            if (b.type === 'plate') {
+              return (
+                <div key={b.id} className="block">
+                  <Plate />
                 </div>
               );
             }

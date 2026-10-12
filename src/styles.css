@@ -1427,3 +1427,12 @@ textarea {
   -webkit-user-select: none;
 }
 
+
+/* Filter plate: rows of handwritten coloured digits, drawn as one SVG the width of the note. */
+.plate {
+  user-select: none;
+  -webkit-user-select: none;
+}
+.plate svg {
+  display: block;
+}
