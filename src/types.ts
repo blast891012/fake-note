@@ -49,7 +49,13 @@ export interface FlipbookBlock {
   type: 'flipbook';
 }
 
-export type Block = TextBlock | CheckBlock | ImageBlock | DrawingBlock | FlipbookBlock;
+/** A page of coloured digits hiding a number that shows through red cellophane (see lib/plate). */
+export interface PlateBlock {
+  id: string;
+  type: 'plate';
+}
+
+export type Block = TextBlock | CheckBlock | ImageBlock | DrawingBlock | FlipbookBlock | PlateBlock;
 export type LineBlock = TextBlock | CheckBlock;
 
 export interface Note {
