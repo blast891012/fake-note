@@ -38,7 +38,7 @@ import { COUNTRY_CODES } from '../lib/countryCodes';
 import { flipbookNoteBlocks, getFlipResult, getRevealMode, setFlipResult, setRevealMode, type RevealMode } from '../lib/flipbook';
 import Flipbook from './Flipbook';
 import Plate from './Plate';
-import { getPlateSideways, getPlateStyle, plateNoteBlocks, setPlateSideways, setPlateStyle } from '../lib/plate';
+import { plateNoteBlocks } from '../lib/plate';
 import { SHOPPING_LIST, getP11NoteId, getP11Result, setP11FeedbackId, setP11Note, setP11Result, withAnswer } from '../lib/predict11';
 import { activeTemplate, findTemplateNote, matchForcedItem, templateBlocks, templateLines } from '../lib/magic';
 import { getFlingStop, setFlingStop, useFlingStop } from '../lib/useFlingStop';
@@ -1038,19 +1038,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
         ],
         [
           { label: 'New Flipbook Note', onSelect: newFlipbookNote },
-          { label: 'New Filter Note', detail: 'Red cellophane shows the number', onSelect: newPlateNote },
-          {
-            label: 'Filter Number Sideways',
-            detail: 'Reads with the phone turned left',
-            checked: getPlateSideways(),
-            onSelect: () => setPlateSideways(!getPlateSideways()),
-          },
-          {
-            label: 'Filter Number Handwritten',
-            detail: 'Off: digital clock digits (clearer)',
-            checked: getPlateStyle() === 'handwriting',
-            onSelect: () => setPlateStyle(getPlateStyle() === 'handwriting' ? 'digital' : 'handwriting'),
-          },
+          { label: 'New Filter Note', detail: 'Red cellophane, phone turned left', onSelect: newPlateNote },
         ],
       ],
     };

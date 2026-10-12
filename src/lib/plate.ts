@@ -1,14 +1,14 @@
 /**
- * Filter plate: a page of the note filled with rows of handwritten coloured digits, like a memory-training
- * number table. Seen through red cellophane only the blue digits stay dark (the others are full
- * red and vanish into the bright page), and the blue digits are the ones that lie inside one
- * big, tall number - so the filter shows that number, built out of the little digits.
- * The plate is taller than the screen: at first only the top of the number is in view.
+ * Filter plate: a page of the note filled with handwritten coloured digits, counting up from 1.
+ * Seen through red cellophane only the blue digits stay dark (the others are full red and
+ * vanish into the bright page), and the blue digits are the ones inside one big number in
+ * digital clock digits, lying on its side - so with the phone turned, the filter shows that
+ * number built out of the little digits. The plate is taller than the screen: at first only
+ * part of the number is in view.
  */
 
 import type { Block } from '../types';
 import { getFlipResult } from './flipbook';
-import { handwrittenNumber } from './handwriting';
 import { uid } from './id';
 
 /**
@@ -18,9 +18,8 @@ import { uid } from './id';
 export const PLATE_COLS = 10;
 export const PLATE_ROWS = 21;
 export const PLATE_LINE = 50;
-/** Pen width of the hidden number, in cells. */
-const PEN_CELLS = 2.8;
-const PEN_CELLS_SIDEWAYS = 1.7;
+/** Bar width of the hidden number's segments, in cells. */
+const PEN_CELLS = 1.7;
 
 /**
  * Colours that turn dark under a red filter: blues only, and only those with almost no red
@@ -51,44 +50,6 @@ export function plateAnswer(): string {
   return r && /^\d{1,2}$/.test(r) ? r : '2';
 }
 
-const SIDEWAYS_KEY = 'fake-note:plate-sideways';
-/**
- * Sideways: the hidden number lies on its side and only reads once the phone is turned a
- * quarter to the left (the plate's right edge becomes the top). Upright otherwise.
- */
-export function getPlateSideways(): boolean {
-  try {
-    return localStorage.getItem(SIDEWAYS_KEY) === 'on';
-  } catch {
-    return false;
-  }
-}
-export function setPlateSideways(on: boolean) {
-  try {
-    localStorage.setItem(SIDEWAYS_KEY, on ? 'on' : 'off');
-  } catch {
-    /* private mode: this session only */
-  }
-}
-
-const STYLE_KEY = 'fake-note:plate-style';
-/** How the hidden number is drawn: like a digital clock (default), or in handwriting. */
-export type PlateStyle = 'digital' | 'handwriting';
-export function getPlateStyle(): PlateStyle {
-  try {
-    return localStorage.getItem(STYLE_KEY) === 'handwriting' ? 'handwriting' : 'digital';
-  } catch {
-    return 'digital';
-  }
-}
-export function setPlateStyle(style: PlateStyle) {
-  try {
-    localStorage.setItem(STYLE_KEY, style);
-  } catch {
-    /* private mode: this session only */
-  }
-}
-
 /** Seven-segment digits: segments a–g lit for each digit, in a SEG_W × SEG_H box. */
 const SEG_W = 100;
 const SEG_H = 168;
@@ -105,24 +66,16 @@ const LIT: Record<string, string> = {
   '0': 'abcdef', '1': 'bc', '2': 'abged', '3': 'abgcd', '4': 'fgbc',
   '5': 'afgcd', '6': 'afgedc', '7': 'abc', '8': 'abcdefg', '9': 'abcdfg',
 };
-/** A digit's lit segments as strokes (flat x, y, pressure lists like handwriting). */
-function segmentStrokes(ch: string): number[][] {
-  return [...(LIT[ch] ?? '')].map((k) => {
-    const [x0, y0, x1, y1] = SEGMENTS[k];
-    return [x0 * SEG_W, y0 * SEG_H, 0.5, x1 * SEG_W, y1 * SEG_H, 0.5];
-  });
-}
 
 /**
- * Whether a point lies inside `text`, drawn like a digital clock's segments or written with a
- * thick pen (the note's own handwriting
- * shapes). A pen of even width reads far better at this coarse resolution than a bold font,
- * whose thin joins get lost. Upright, the number is stretched to fill the whole tall plate;
- * sideways, it spans the plate's width as its height and about half the plate's length.
- * Points are in cell units (x across, row down); `aspect` is a cell's height divided by its
- * width, so the number keeps its shape on screen.
+ * Whether a point lies inside `text`, drawn as digital clock digits lying on their side: they
+ * read once the phone is turned a quarter to the left (the plate's right edge becomes the
+ * top). Each digit is as tall as the plate is wide and up to about half the plate long. Clock
+ * segments are straight bars along the plate's rows and columns, so they stay clear at this
+ * coarse resolution. Points are in cell units (x across, row down); `aspect` is a cell's
+ * height divided by its width, so the number keeps its shape on screen.
  */
-function mask(text: string, aspect: number, sideways: boolean, digital: boolean): (x: number, row: number) => boolean {
+function mask(text: string, aspect: number): (x: number, row: number) => boolean {
   const unit = 10; // canvas pixels per cell width
   const W = PLATE_COLS * unit;
   const H = Math.round(PLATE_ROWS * unit * aspect);
@@ -131,36 +84,23 @@ function mask(text: string, aspect: number, sideways: boolean, digital: boolean)
   canvas.height = H;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) return () => false;
-  // Sideways the number is only the plate's width tall, so a lighter pen keeps its holes open.
-  ctx.lineWidth = (sideways ? PEN_CELLS_SIDEWAYS : PEN_CELLS) * unit;
-  // Clock segments meet in square corners; handwriting stays round.
-  ctx.lineCap = digital ? 'square' : 'round';
-  ctx.lineJoin = digital ? 'miter' : 'round';
-  // Lay the number out in the frame of whoever reads it: for sideways that is the plate
-  // turned a quarter to the left, so reading (u, v) lands on the plate at (W - v, u).
-  if (sideways) ctx.setTransform(0, 1, -1, 0, W, 0);
-  const [RW, RH] = sideways ? [H, W] : [W, H];
+  ctx.lineWidth = PEN_CELLS * unit;
+  ctx.lineCap = 'square';
+  // Lay the number out as the reader sees it, with the phone turned: reading (u, v) lands on
+  // the plate at (W - v, u). The reader's page is H wide and W tall.
+  ctx.setTransform(0, 1, -1, 0, W, 0);
   const chars = [...text];
-  const slotW = RW / chars.length;
+  const slotW = H / chars.length;
+  const sy = (W - ctx.lineWidth * 1.2) / SEG_H;
+  const sx = Math.min((slotW - ctx.lineWidth * 1.2) / SEG_W, sy * 3);
   chars.forEach((ch, k) => {
-    const strokes = digital ? segmentStrokes(ch) : handwrittenNumber(ch, 0, 0, 1).map((st) => st.points);
-    const xs = strokes.flatMap((st) => st.filter((_, i) => i % 3 === 0));
-    const ys = strokes.flatMap((st) => st.filter((_, i) => i % 3 === 1));
-    // Clock digits keep their full box (a 1 sits on the right, as on a clock).
-    const [x0, x1, y0, y1] = digital ? [0, SEG_W, 0, SEG_H] : [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-    // Fill the height inside the pen's reach; the width follows, never more than STRETCH
-    // times the shape's own proportions (and a narrow digit, the 1, is not widened).
-    const sy = (RH - ctx.lineWidth * 1.2) / (y1 - y0);
-    const sx = Math.min((slotW - ctx.lineWidth * 1.2) / (x1 - x0), sy * (sideways ? 3 : 0.9));
-    const cx = (k + 0.5) * slotW;
-    for (const st of strokes) {
+    const left = (k + 0.5) * slotW - (SEG_W * sx) / 2;
+    const top = (W - SEG_H * sy) / 2;
+    for (const seg of LIT[ch] ?? '') {
+      const [x0, y0, x1, y1] = SEGMENTS[seg];
       ctx.beginPath();
-      for (let i = 0; i < st.length; i += 3) {
-        const X = cx + (st[i] - (x0 + x1) / 2) * sx;
-        const Y = RH / 2 + (st[i + 1] - (y0 + y1) / 2) * sy;
-        if (i) ctx.lineTo(X, Y);
-        else ctx.moveTo(X, Y);
-      }
+      ctx.moveTo(left + x0 * SEG_W * sx, top + y0 * SEG_H * sy);
+      ctx.lineTo(left + x1 * SEG_W * sx, top + y1 * SEG_H * sy);
       ctx.stroke();
     }
   });
@@ -208,13 +148,8 @@ export const plateLastNumber = () => Number(counting().at(-1)!.at(-1));
  * blue (a run is broken only after four); outside, lone blue decoys keep blue from belonging
  * to one area only.
  */
-export function plateRows(
-  text: string,
-  aspect: number,
-  sideways = getPlateSideways(),
-  style = getPlateStyle(),
-): PlateCell[][] {
-  const inside = mask(text, aspect, sideways, style === 'digital');
+export function plateRows(text: string, aspect: number): PlateCell[][] {
+  const inside = mask(text, aspect);
   const colour = rng(97 + [...text].reduce((h, c) => h * 31 + c.charCodeAt(0), 7));
   const pick = (a: string[]) => a[Math.floor(colour() * a.length)];
   return counting().map((numbers, r) => {
@@ -223,7 +158,7 @@ export function plateRows(
     let run = 0; // blue digits in a row just before this one
     return [...digits].map((ch, i) => {
       const x = (i + 0.5) * step;
-      // The clock shape reads so clearly that it can afford a decoy in every ten digits outside.
+      // The clock shape reads clearly enough to afford a decoy in every ten digits outside.
       const dark = inside(x, r) ? colour() < (run >= 4 ? 0.6 : 0.95) : run === 0 && colour() < 0.1;
       run = dark ? run + 1 : 0;
       return { ch, x, color: dark ? pick(DARK) : pick(LIGHT) };
