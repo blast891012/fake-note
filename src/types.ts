@@ -46,7 +46,13 @@ export interface DrawingBlock {
    * redrawn on each opening; anything drawn after them is kept. `shown` is the number they hid
    * last time (null: neutral colours).
    */
-  plate?: { rows: number; strokes: number; shown: string | null };
+  plate?: {
+    rows: number;
+    strokes: number;
+    shown: string | null;
+    /** The last two digits (bottom right), where an input in the note is shown while it is read. */
+    tail?: { start: number; spots: { x: number; y: number; size: number; color: string }[]; digits: string };
+  };
 }
 
 /** A scroll-driven flipbook that ends on the last secret input (see lib/flipbook). */

@@ -38,7 +38,7 @@ import { COUNTRY_CODES } from '../lib/countryCodes';
 import { flipbookNoteBlocks, getFlipResult, getRevealMode, setFlipResult, setRevealMode, type RevealMode } from '../lib/flipbook';
 import Flipbook from './Flipbook';
 import Plate from './Plate';
-import { plateAnswer, plateDrawing, plateNoteBlocks, plateRowsFor } from '../lib/plate';
+import { getPlateInput, plateAnswer, plateDrawing, plateNoteBlocks, plateRowsFor, setPlateInput, withPlateTail } from '../lib/plate';
 import { SHOPPING_LIST, getP11NoteId, getP11Result, setP11FeedbackId, setP11Note, setP11Result, withAnswer } from '../lib/predict11';
 import { activeTemplate, findTemplateNote, matchForcedItem, templateBlocks, templateLines } from '../lib/magic';
 import { getFlingStop, setFlingStop, useFlingStop } from '../lib/useFlingStop';
@@ -608,6 +608,11 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
 
   /** The secret 1–9 keypad: a country name in Country mode, otherwise the number trick. */
   const onPicked = (n: number) => {
+    if (plateHere()) {
+      setPicker(false);
+      finishPlate(n);
+      return;
+    }
     if (getMotionMode() === 'country') writeCountry(n);
     else performMagic(n);
   };
@@ -693,6 +698,10 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
 
   const startMotion = () => {
     if (motionListening) return;
+    if (plateHere()) {
+      startPlateMotion();
+      return;
+    }
     (document.activeElement as HTMLElement | null)?.blur();
     setMotionListening(true);
     const mode = getMotionMode();
@@ -885,13 +894,104 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
     const i = blocks.findIndex((b) => b.type === 'drawing' && b.plate);
     const b = blocks[i];
     if (!b || b.type !== 'drawing' || !b.plate) return;
-    // The reading is used once, like the ll note's: the next opening is neutral again.
-    const answer = plateAnswer();
+    // The list's reading is used once, like the ll note's: the next opening is neutral again.
+    // With input in the note the list's reading isn't for this note (it may be the ll note's).
+    const answer = getPlateInput() === 'list' ? plateAnswer() : null;
     if (answer) setP11Result(null);
     if (!answer && b.plate.shown === null) return; // neutral already
     const next = plateDrawing(answer, b.plate.rows, b.canvasWidth, b.strokes.slice(b.plate.strokes), b.id);
     if (next) actions.setBlocks(note.id, blocks.map((x, j) => (j === i ? next : x)), false); // no date change
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // ----- filter note, input in the note: the number goes in here, by motion or the keypad -----
+
+  const blocksRef = useRef(blocks);
+  blocksRef.current = blocks;
+  const plateIndex = () => blocksRef.current.findIndex((b) => b.type === 'drawing' && !!b.plate);
+  const plateHere = () => getPlateInput() === 'note' && plateIndex() >= 0;
+  /** Replaces the plate drawing with `make(plate)`, without changing the note's date. */
+  const changePlate = (make: (b: DrawingBlock) => DrawingBlock | null) => {
+    const bs = blocksRef.current;
+    const i = plateIndex();
+    const b = bs[i];
+    if (!b || b.type !== 'drawing') return;
+    const next = make(b);
+    if (next) actions.setBlocks(note.id, bs.map((x, j) => (j === i ? next : x)), false);
+  };
+  const plateTimers = useRef<number[]>([]);
+  const clearPlateTimers = () => {
+    plateTimers.current.forEach((t) => window.clearTimeout(t));
+    plateTimers.current = [];
+  };
+  useEffect(() => clearPlateTimers, []);
+
+  /**
+   * Both digits in: the bottom-right number shows them for a second, turns back into the real
+   * last number, and two seconds later the whole plate is recoloured to hide them.
+   */
+  const finishPlate = (n: number) => {
+    const text = String(n).padStart(2, '0');
+    clearPlateTimers();
+    changePlate((b) => withPlateTail(b, text));
+    plateTimers.current.push(window.setTimeout(() => changePlate((b) => withPlateTail(b, null)), 1000));
+    plateTimers.current.push(
+      window.setTimeout(
+        () => changePlate((b) => plateDrawing(text, b.plate!.rows, b.canvasWidth, b.strokes.slice(b.plate!.strokes), b.id)),
+        3000,
+      ),
+    );
+  };
+
+  // Reading by motion: the bottom-right number shows 00, then the tens (30); a swipe on the note restarts.
+  const plateListening = useRef(false);
+  const startPlateMotion = () => {
+    (document.activeElement as HTMLElement | null)?.blur();
+    clearPlateTimers();
+    stopMotion.current?.();
+    setMotionListening(true);
+    plateListening.current = true;
+    changePlate((b) => withPlateTail(b, '00'));
+    let shownTens = false;
+    stopMotion.current = listenForDigits(
+      2,
+      ([a, b]) => {
+        stopMotion.current = null;
+        plateListening.current = false;
+        setMotionListening(false);
+        setMotionStatus(null);
+        nav.setMotionInput(false); // one use, then off
+        finishPlate(a * 10 + b);
+      },
+      (st) => {
+        setMotionStatus(st);
+        if (st.digits.length === 1 && !shownTens) {
+          shownTens = true;
+          changePlate((b) => withPlateTail(b, `${st.digits[0]}0`));
+        }
+      },
+    );
+  };
+  const startPlateMotionRef = useRef(startPlateMotion);
+  startPlateMotionRef.current = startPlateMotion;
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    let startY: number | null = null;
+    const down = (e: TouchEvent) => {
+      startY = plateListening.current ? e.touches[0].clientY : null;
+    };
+    const move = (e: TouchEvent) => {
+      if (startY === null || Math.abs(e.touches[0].clientY - startY) < 30) return;
+      startY = null;
+      startPlateMotionRef.current(); // a swipe: forget what was read and listen again
+    };
+    el.addEventListener('touchstart', down, { passive: true });
+    el.addEventListener('touchmove', move, { passive: true });
+    return () => {
+      el.removeEventListener('touchstart', down);
+      el.removeEventListener('touchmove', move);
+    };
   }, []);
 
   const newElevenNote = () => {
@@ -935,6 +1035,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
             [
               sensitivityItem(),
               liftBoostItem(),
+              plateInputItem(),
               {
                 label: 'Motion Debug',
                 detail: motionDebug ? 'On · faint status at the top' : 'Off',
@@ -1048,6 +1149,31 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
             onSelect: pick('country'),
           },
           { label: 'Card', detail: '2 ♠ · 4 ♥ · 6 ♣ · 8 ♦, then 1–9 (1 = A)', checked: current === 'card', onSelect: pick('card') },
+        ],
+      ],
+    };
+  };
+
+  /** Long-press menu entry: where the filter note's number is put in. */
+  const plateInputItem = (): MenuItem => {
+    const current = getPlateInput();
+    return {
+      label: 'Filter Note Input',
+      detail: current === 'note' ? 'In the note · motion or keypad' : 'On the list · tap “Notes”',
+      submenu: [
+        [
+          {
+            label: 'On the List',
+            detail: 'Tap “Notes”; the shopping list shows the reading',
+            checked: current === 'list',
+            onSelect: () => setPlateInput('list'),
+          },
+          {
+            label: 'In the Note',
+            detail: 'Motion Input or the keypad; the bottom-right number shows the reading',
+            checked: current === 'note',
+            onSelect: () => setPlateInput('note'),
+          },
         ],
       ],
     };
