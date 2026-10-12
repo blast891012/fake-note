@@ -10,7 +10,7 @@ import { DELETED_FOLDER_ID, DEFAULT_FOLDER_ID, type Note, type SortBy } from '..
 import { dateGroup, rowDate } from '../lib/date';
 import { matchesQuery, noteThumbnail, notePreview, noteTitle } from '../lib/note';
 import type { SwipeDir } from '../lib/magic';
-import { cardClassifier, getMotionMode, listenForDigits, requestMotionPermission } from '../lib/motionInput';
+import { SUITS, cardClassifier, getMotionMode, listenForDigits, requestMotionPermission } from '../lib/motionInput';
 import { getP11NoteId, p11Answer, p11Time, setP11Result } from '../lib/predict11';
 
 const SORT_LABELS: Record<SortBy, string> = { edited: 'Date Edited', created: 'Date Created', title: 'Title' };
@@ -55,8 +55,11 @@ export default function NotesListScreen({ folderId }: { folderId: string }) {
       },
       (st) => {
         setP11Digits(st.digits);
-        // Number modes: once the tens are read, opening the note straight away means a units 0.
-        if (st.digits.length === 1 && mode !== 'card' && mode !== 'country') setP11Result(String(st.digits[0] * 10));
+        // Once the first input is read, opening the note straight away means a 0 for the second:
+        // a units 0 for numbers (40), a 10 for cards (♥10). Countries need both inputs.
+        if (st.digits.length === 1 && mode !== 'country') {
+          setP11Result(mode === 'card' ? `${SUITS[st.digits[0]]}10` : String(st.digits[0] * 10));
+        }
       },
       mode === 'card' ? cardClassifier : undefined,
     );
