@@ -10,13 +10,11 @@ import type { Block } from '../types';
 import { getFlipResult } from './flipbook';
 import { uid } from './id';
 
-/** Each row: five groups of four digits, separated by spaces (24 cells). */
+/** Each row: 24 digits, evenly spaced with no gaps, so the hidden number has no blank columns. */
 export const PLATE_COLS = 24;
 export const PLATE_ROWS = 44;
 /** Note text: 17px characters on 24px lines. */
 export const PLATE_LINE = 24;
-
-const isSpace = (col: number) => col % 5 === 4;
 
 /**
  * Colours that turn dark under a red filter: blues only. Green and cyan were dropped because
@@ -104,10 +102,6 @@ export function plateRows(text: string, aspect: number): PlateCell[][] {
     const row: PlateCell[] = [];
     let run = 0; // blue digits in a row just before this one
     for (let c = 0; c < PLATE_COLS; c++) {
-      if (isSpace(c)) {
-        row.push({ ch: ' ' });
-        continue;
-      }
       const ch = String(Math.floor(digits() * 10));
       const dark = inside[r * PLATE_COLS + c] ? colour() < (run >= 3 ? 0.25 : 0.88) : run === 0 && colour() < 0.05;
       run = dark ? run + 1 : 0;
