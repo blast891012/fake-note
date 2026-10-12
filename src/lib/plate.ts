@@ -71,6 +71,11 @@ function mask(text: string, aspect: number): (x: number, row: number) => boolean
     const sx = (slotW * 0.86) / gw;
     const sy = (H * 0.94) / gh;
     ctx.setTransform(sx, 0, 0, sy, k * slotW + slotW / 2, H / 2);
+    // An outline on top of the fill: thin parts (the 4's diagonal, the 1) get wide enough to
+    // catch a digit, whatever weight the system font really has.
+    ctx.lineWidth = 3;
+    ctx.lineJoin = 'round';
+    ctx.strokeText(ch, m.actualBoundingBoxLeft - gw / 2, m.actualBoundingBoxAscent - gh / 2);
     ctx.fillText(ch, m.actualBoundingBoxLeft - gw / 2, m.actualBoundingBoxAscent - gh / 2);
   });
   const data = ctx.getImageData(0, 0, W, H).data;
