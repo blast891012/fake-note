@@ -33,10 +33,9 @@ export default function Plate() {
     const out: { d: string; color: string }[] = [];
     const height = rows.length * PLATE_LINE;
     rows.forEach((row, r) =>
-      row.forEach((cell, c) => {
-        if (!cell.color) return;
+      row.forEach((cell) => {
         // Not on a ruler: each digit sits a little off its cell and comes out a little bigger or smaller.
-        const x = (c + 0.5) * cellW + jitter(cellW * 0.12);
+        const x = cell.x * cellW + jitter(cellW * 0.12);
         const y = (r + 0.5) * PLATE_LINE + jitter(PLATE_LINE * 0.1);
         const strokes = handwrittenNumber(cell.ch, x, y, (DIGIT * (1 + jitter(0.12))) / 168);
         let d = '';

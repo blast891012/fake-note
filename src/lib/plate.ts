@@ -47,19 +47,19 @@ export function plateAnswer(): string {
 }
 
 /**
- * Which cells lie inside `text`, drawn as one tall bold number filling the plate.
- * `aspect` is a cell's height divided by its width, so the number keeps its shape on screen.
+ * Whether a point lies inside `text`, drawn as one tall bold number filling the plate.
+ * Points are in cell units (x across, row down); `aspect` is a cell's height divided by its
+ * width, so the number keeps its shape on screen.
  */
-function mask(text: string, aspect: number): boolean[] {
+function mask(text: string, aspect: number): (x: number, row: number) => boolean {
   const unit = 10; // canvas pixels per cell width
   const W = PLATE_COLS * unit;
   const H = Math.round(PLATE_ROWS * unit * aspect);
-  const out = new Array<boolean>(PLATE_COLS * PLATE_ROWS).fill(false);
   const canvas = document.createElement('canvas');
   canvas.width = W;
   canvas.height = H;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  if (!ctx) return out;
+  if (!ctx) return () => false;
   ctx.font = '900 100px -apple-system, "Helvetica Neue", Arial, sans-serif';
   const chars = [...text];
   const slotW = W / chars.length;
@@ -74,56 +74,64 @@ function mask(text: string, aspect: number): boolean[] {
     ctx.fillText(ch, m.actualBoundingBoxLeft - gw / 2, m.actualBoundingBoxAscent - gh / 2);
   });
   const data = ctx.getImageData(0, 0, W, H).data;
-  for (let r = 0; r < PLATE_ROWS; r++) {
-    for (let c = 0; c < PLATE_COLS; c++) {
-      const x = Math.floor((c + 0.5) * unit);
-      const y = Math.floor((r + 0.5) * unit * aspect);
-      out[r * PLATE_COLS + c] = data[(y * W + x) * 4 + 3] > 128;
-    }
-  }
-  return out;
+  return (x, row) => {
+    const px = Math.min(W - 1, Math.floor(x * unit));
+    const py = Math.floor((row + 0.5) * unit * aspect);
+    return py < H && data[(py * W + px) * 4 + 3] > 128;
+  };
 }
 
 export interface PlateCell {
   ch: string;
-  color?: string;
+  /** Centre of the digit across the row, in cell units (0 – PLATE_COLS). */
+  x: number;
+  color: string;
 }
-
-/** 1, 2, 3, … written on without spaces, up to the first number that fills the whole plate. */
-function counting(): { digits: string; last: number } {
-  let digits = '';
-  let n = 0;
-  while (digits.length < PLATE_COLS * PLATE_ROWS) digits += String(++n);
-  return { digits, last: n };
-}
-
-/** The number the counting ends on (113 for an 11 × 21 plate). */
-export const plateLastNumber = () => counting().last;
 
 /**
- * The plate's rows: counting from 1, wrapped onto the rows (a last number may spill onto one
- * more, shorter row). The digits never change; only the colours depend on the hidden number.
- * Inside it most digits are blue, but never more than three in a row, so it never forms a solid
- * blue line; outside, a few lone blue decoys keep blue from belonging to one area only.
+ * 1, 2, 3, … one row after another, a number never split across two rows; it stops with
+ * the last number that fits on the last row.
+ */
+function counting(): string[][] {
+  const rows: string[][] = [[]];
+  let used = 0; // digits on the current row
+  for (let n = 1; ; n++) {
+    const s = String(n);
+    if (used + s.length > PLATE_COLS) {
+      if (rows.length === PLATE_ROWS) return rows;
+      rows.push([]);
+      used = 0;
+    }
+    rows[rows.length - 1].push(s);
+    used += s.length;
+  }
+}
+
+/** The number the counting ends on. */
+export const plateLastNumber = () => Number(counting().at(-1)!.at(-1));
+
+/**
+ * The plate's rows. A row's digits are spread evenly across it (a row that could not take
+ * the next number is only slightly looser), so there are no blank gaps. The digits never
+ * change; only the colours depend on the hidden number. Inside it most digits are blue, but
+ * never more than three in a row, so it never forms a solid blue line; outside, a few lone
+ * blue decoys keep blue from belonging to one area only.
  */
 export function plateRows(text: string, aspect: number): PlateCell[][] {
   const inside = mask(text, aspect);
-  const { digits } = counting();
   const colour = rng(97 + [...text].reduce((h, c) => h * 31 + c.charCodeAt(0), 7));
   const pick = (a: string[]) => a[Math.floor(colour() * a.length)];
-  const rows: PlateCell[][] = [];
-  for (let r = 0; r * PLATE_COLS < digits.length; r++) {
-    const row: PlateCell[] = [];
+  return counting().map((numbers, r) => {
+    const digits = numbers.join('');
+    const step = PLATE_COLS / digits.length;
     let run = 0; // blue digits in a row just before this one
-    for (let c = 0; c < PLATE_COLS && r * PLATE_COLS + c < digits.length; c++) {
-      const ch = digits[r * PLATE_COLS + c];
-      const dark = inside[r * PLATE_COLS + c] ? colour() < (run >= 3 ? 0.25 : 0.88) : run === 0 && colour() < 0.05;
+    return [...digits].map((ch, i) => {
+      const x = (i + 0.5) * step;
+      const dark = inside(x, r) ? colour() < (run >= 3 ? 0.25 : 0.88) : run === 0 && colour() < 0.05;
       run = dark ? run + 1 : 0;
-      row.push({ ch, color: dark ? pick(DARK) : pick(LIGHT) });
-    }
-    rows.push(row);
-  }
-  return rows;
+      return { ch, x, color: dark ? pick(DARK) : pick(LIGHT) };
+    });
+  });
 }
 
 /** The filter template note: a counting exercise, with the plate as the written numbers. */
