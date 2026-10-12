@@ -38,7 +38,7 @@ import { COUNTRY_CODES } from '../lib/countryCodes';
 import { flipbookNoteBlocks, getFlipResult, getRevealMode, setFlipResult, setRevealMode, type RevealMode } from '../lib/flipbook';
 import Flipbook from './Flipbook';
 import Plate from './Plate';
-import { plateNoteBlocks, plateRowsFor } from '../lib/plate';
+import { plateAnswer, plateDrawing, plateNoteBlocks, plateRowsFor } from '../lib/plate';
 import { SHOPPING_LIST, getP11NoteId, getP11Result, setP11FeedbackId, setP11Note, setP11Result, withAnswer } from '../lib/predict11';
 import { activeTemplate, findTemplateNote, matchForcedItem, templateBlocks, templateLines } from '../lib/magic';
 import { getFlingStop, setFlingStop, useFlingStop } from '../lib/useFlingStop';
@@ -876,6 +876,24 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // ----- filter note: its plate is redrawn on opening, hiding the number read on the list -----
+
+  const plateOpened = useRef(false);
+  useEffect(() => {
+    if (plateOpened.current) return; // once per opening (effects run twice in development)
+    plateOpened.current = true;
+    const i = blocks.findIndex((b) => b.type === 'drawing' && b.plate);
+    const b = blocks[i];
+    if (!b || b.type !== 'drawing' || !b.plate) return;
+    // The reading is used once, like the ll note's: the next opening is neutral again.
+    const answer = plateAnswer();
+    if (answer) setP11Result(null);
+    if (!answer && b.plate.shown === null) return; // neutral already
+    const next = plateDrawing(answer, b.plate.rows, b.canvasWidth, b.strokes.slice(b.plate.strokes), b.id);
+    if (next) actions.setBlocks(note.id, blocks.map((x, j) => (j === i ? next : x)), false); // no date change
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const newElevenNote = () => {
     const block = handwritingBlock('ll'); // two plain lines, to be drawn into arrows
     if (!block) return;
@@ -1060,7 +1078,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
     const available = scroller && cs
       ? scroller.clientHeight - (parseFloat(cs.paddingTop) || 0) - 90 - (parseFloat(cs.paddingBottom) || 0)
       : window.innerHeight - 200;
-    actions.createNote(note.folderId, plateNoteBlocks(plateRowsFor(available)), at);
+    actions.createNote(note.folderId, plateNoteBlocks(plateRowsFor(available), window.innerWidth), at);
     overlay.toast('Filter note created');
   };
 
