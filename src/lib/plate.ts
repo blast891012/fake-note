@@ -8,7 +8,6 @@
  */
 
 import type { Block } from '../types';
-import { getFlipResult } from './flipbook';
 import { getP11Result } from './predict11';
 import { uid } from './id';
 
@@ -59,16 +58,13 @@ function rng(seed: number) {
 }
 
 /**
- * The number to hide, read like the ll prediction (tap “Notes” on the list, two motion inputs):
- * that reading when it is a number, else the last secret input kept for the flipbook, else 2.
+ * The number to hide, read like the ll prediction (tap “Notes” on the list, two motion inputs),
+ * or null when nothing has been read: the plate then shows its neutral colours.
  * With two digits the red filter shows the first and the blue filter the second.
  */
-export function plateAnswer(): string {
-  const isNumber = (r: string | null): r is string => !!r && /^\d{1,2}$/.test(r);
+export function plateAnswer(): string | null {
   const read = getP11Result();
-  if (isNumber(read)) return read;
-  const kept = getFlipResult();
-  return isNumber(kept) ? kept : '2';
+  return read && /^\d{1,2}$/.test(read) ? read : null;
 }
 
 /** Seven-segment digits: segments a–g lit for each digit, in a SEG_W × SEG_H box. */
@@ -178,7 +174,8 @@ const FOR_NONE = ['#ff40ff', '#f070ff', '#ff66ff', '#f55cff', '#ff80ff', '#ea80f
  * Two digits: red shows the first (on the left), blue the second (on the right). Each is
  * decided on its own the same way, and a digit dark for both filters is green.
  */
-export function plateRows(text: string, aspect: number, rows = PLATE_ROWS): PlateCell[][] {
+export function plateRows(text: string | null, aspect: number, rows = PLATE_ROWS): PlateCell[][] {
+  if (text === null) return neutralRows(aspect, rows);
   const chars = [...text];
   const two = chars.length === 2;
   // Two digits sit left and right, overlapping only a little: where both are dark the digit
@@ -209,12 +206,36 @@ export function plateRows(text: string, aspect: number, rows = PLATE_ROWS): Plat
 }
 
 /**
+ * The plate before anything is read, to show around beforehand: the same kinds of colour in
+ * the same amounts as a plate hiding a two-digit number (taken from one hiding 34, the closest to the average over 10–99), but
+ * shuffled over the page, so it looks like the reveal will and no filter shows anything.
+ */
+function neutralRows(aspect: number, rows: number): PlateCell[][] {
+  const kinds: string[][] = [FOR_RED, FOR_BLUE, FOR_BOTH, FOR_NONE];
+  const reference = plateRows('34', aspect, rows);
+  const kindOf = (color: string) => kinds.findIndex((k) => k.includes(color));
+  const pool = reference.flat().map((cell) => kindOf(cell.color));
+  const rand = rng(4242);
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  let i = 0;
+  return reference.map((row) =>
+    row.map((cell) => {
+      const kind = kinds[pool[i++]];
+      return { ...cell, color: kind[Math.floor(rand() * kind.length)] };
+    }),
+  );
+}
+
+/**
  * The filter template note: a counting exercise, with the plate as the written numbers.
  * `rows` is fixed now (see plateRowsFor), so the text's last number always matches the plate.
  */
 export function plateNoteBlocks(rows: number): Block[] {
   const last = plateLastNumber(rows);
-  const before = `寫數字練習\n從 1 寫到 ${last}，不空格、不停筆。`;
+  const before = `New Note\n從 1 寫到 ${last}，不空格、不停筆。`;
   const after = `寫到 ${last} 花了 3 分 20 秒。\n下次試試看寫到 ${last * 2}。`;
   const lines = (text: string): Block[] => text.split('\n').map((t) => ({ id: uid(), type: 'text', text: t }));
   return [...lines(before), { id: uid(), type: 'plate', rows }, ...lines(after)];

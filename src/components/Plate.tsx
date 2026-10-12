@@ -1,6 +1,7 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { handwrittenNumber } from '../lib/handwriting';
 import { PLATE_COLS, PLATE_LINE, plateAnswer, plateRows } from '../lib/plate';
+import { setP11Result } from '../lib/predict11';
 
 /** Height of a handwritten digit, in px, before each digit's own variation. */
 const DIGIT = 30;
@@ -17,6 +18,12 @@ const jitter = (a: number) => (Math.random() * 2 - 1) * a;
  */
 export default function Plate({ rows }: { rows?: number }) {
   const el = useRef<HTMLDivElement>(null);
+  // The reading is used once, like the ll note: opening the note takes it, so the next time
+  // (e.g. before the next show) the plate opens neutral again.
+  const [answer] = useState(plateAnswer);
+  useEffect(() => {
+    if (answer) setP11Result(null);
+  }, [answer]);
   // The hidden number is drawn in cell units, so it needs the cells' real shape on this screen.
   const [width, setWidth] = useState(360);
   useLayoutEffect(() => {
@@ -32,7 +39,7 @@ export default function Plate({ rows }: { rows?: number }) {
 
   // Each digit as one SVG path, written by hand (every opening varies a little, like real writing).
   const { out: paths, height } = useMemo(() => {
-    const cells = plateRows(plateAnswer(), PLATE_LINE / cellW, rows);
+    const cells = plateRows(answer, PLATE_LINE / cellW, rows);
     const out: { d: string; color: string }[] = [];
     const height = cells.length * PLATE_LINE;
     cells.forEach((row, r) =>
@@ -51,7 +58,7 @@ export default function Plate({ rows }: { rows?: number }) {
       }),
     );
     return { out, height };
-  }, [cellW, rows]);
+  }, [cellW, rows, answer]);
 
   return (
     <div ref={el} className="plate">
