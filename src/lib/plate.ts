@@ -10,11 +10,13 @@ import type { Block } from '../types';
 import { getFlipResult } from './flipbook';
 import { uid } from './id';
 
-/** Each row: 24 digits, evenly spaced with no gaps, so the hidden number has no blank columns. */
-export const PLATE_COLS = 24;
-export const PLATE_ROWS = 44;
-/** Note text: 17px characters on 24px lines. */
-export const PLATE_LINE = 24;
+/**
+ * Digits the size a person writes with a finger (about 30px tall): 14 to a row, rows 40px
+ * apart, with no gaps between them so the hidden number has no blank columns.
+ */
+export const PLATE_COLS = 14;
+export const PLATE_ROWS = 26;
+export const PLATE_LINE = 40;
 
 /**
  * Colours that turn dark under a red filter: blues only. Green and cyan were dropped because

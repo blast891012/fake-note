@@ -2,14 +2,15 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { handwrittenNumber } from '../lib/handwriting';
 import { PLATE_COLS, PLATE_LINE, PLATE_ROWS, plateAnswer, plateRows } from '../lib/plate';
 
-/** Height of a handwritten digit, in px (about the note's 17px text). */
-const DIGIT = 17;
-/** Pen width: a little heavier than the note's handwriting, so dark digits read through the filter. */
-const PEN = 1.9;
+/** Height of a handwritten digit, in px, before each digit's own variation. */
+const DIGIT = 29;
+/** Pen width: like the note's handwriting, a little heavier so dark digits read through the filter. */
+const PEN = 2.4;
+const jitter = (a: number) => (Math.random() * 2 - 1) * a;
 
 /**
- * The filter plate inside the note: rows of handwritten coloured digits hiding one tall number
- * (see lib/plate).
+ * The filter plate inside the note: rows of finger-sized handwritten coloured digits hiding
+ * one tall number (see lib/plate).
  */
 export default function Plate() {
   const el = useRef<HTMLDivElement>(null);
@@ -34,7 +35,10 @@ export default function Plate() {
     rows.forEach((row, r) =>
       row.forEach((cell, c) => {
         if (!cell.color) return;
-        const strokes = handwrittenNumber(cell.ch, (c + 0.5) * cellW, (r + 0.5) * PLATE_LINE, DIGIT / 168);
+        // Not on a ruler: each digit sits a little off its cell and comes out a little bigger or smaller.
+        const x = (c + 0.5) * cellW + jitter(cellW * 0.12);
+        const y = (r + 0.5) * PLATE_LINE + jitter(PLATE_LINE * 0.1);
+        const strokes = handwrittenNumber(cell.ch, x, y, (DIGIT * (1 + jitter(0.12))) / 168);
         let d = '';
         for (const s of strokes) {
           for (let i = 0; i < s.points.length; i += 3) {
