@@ -13,12 +13,23 @@ import { getP11Result } from './predict11';
 import { uid } from './id';
 
 /**
- * Digits the size a person writes with a finger (about 38px tall): at most 10 to a row, rows 50px
+ * Digits the size a person writes with a finger (about 30px tall): at most 10 to a row, rows 40px
  * apart, with no gaps between them so the hidden number has no blank columns.
  */
 export const PLATE_COLS = 10;
+export const PLATE_LINE = 40;
+/** Rows for a plate made before its height was fitted to the screen. */
 export const PLATE_ROWS = 21;
-export const PLATE_LINE = 50;
+
+/**
+ * How many rows fit on one screen below the note's two opening lines, so both hidden digits
+ * show in full without scrolling. `available` is the note area's height between the top bar
+ * and the bottom toolbar.
+ */
+export function plateRowsFor(available: number): number {
+  const opening = 76; // title and first line of the note, above the plate
+  return Math.max(10, Math.min(30, Math.floor((available - opening) / PLATE_LINE)));
+}
 /** Bar width of the hidden number's segments, in cells. */
 const PEN_CELLS = 2.2;
 
@@ -83,10 +94,10 @@ const LIT: Record<string, string> = {
  * coarse resolution. Points are in cell units (x across, row down); `aspect` is a cell's
  * height divided by its width, so the number keeps its shape on screen.
  */
-function mask(text: string, aspect: number, from = 0, to = 1): (x: number, row: number) => boolean {
+function mask(text: string, aspect: number, rows: number, from = 0, to = 1): (x: number, row: number) => boolean {
   const unit = 10; // canvas pixels per cell width
   const W = PLATE_COLS * unit;
-  const H = Math.round(PLATE_ROWS * unit * aspect);
+  const H = Math.round(rows * unit * aspect);
   const canvas = document.createElement('canvas');
   canvas.width = W;
   canvas.height = H;
@@ -129,13 +140,13 @@ export interface PlateCell {
  * 1, 2, 3, … one row after another, a number never split across two rows; it stops with
  * the last number that fits on the last row.
  */
-function counting(): string[][] {
+function counting(plateRows: number): string[][] {
   const rows: string[][] = [[]];
   let used = 0; // digits on the current row
   for (let n = 1; ; n++) {
     const s = String(n);
     if (used + s.length > PLATE_COLS) {
-      if (rows.length === PLATE_ROWS) return rows;
+      if (rows.length === plateRows) return rows;
       rows.push([]);
       used = 0;
     }
@@ -145,7 +156,7 @@ function counting(): string[][] {
 }
 
 /** The number the counting ends on. */
-export const plateLastNumber = () => Number(counting().at(-1)!.at(-1));
+export const plateLastNumber = (rows: number) => Number(counting(rows).at(-1)!.at(-1));
 
 /**
  * Two hidden numbers at once, one per filter. A digit's colour says which filter darkens it:
@@ -167,16 +178,16 @@ const FOR_NONE = ['#ff40ff', '#f070ff', '#ff66ff', '#f55cff', '#ff80ff', '#ea80f
  * Two digits: red shows the first (on the left), blue the second (on the right). Each is
  * decided on its own the same way, and a digit dark for both filters is green.
  */
-export function plateRows(text: string, aspect: number): PlateCell[][] {
+export function plateRows(text: string, aspect: number, rows = PLATE_ROWS): PlateCell[][] {
   const chars = [...text];
   const two = chars.length === 2;
   // Two digits sit left and right, overlapping only a little: where both are dark the digit
   // must be green, and a long green column stands out to the naked eye.
-  const inRed = mask(two ? chars[0] : text, aspect, 0, two ? 0.68 : 1);
-  const inBlue = two ? mask(chars[1], aspect, 0.32, 1) : () => false;
+  const inRed = mask(two ? chars[0] : text, aspect, rows, 0, two ? 0.68 : 1);
+  const inBlue = two ? mask(chars[1], aspect, rows, 0.32, 1) : () => false;
   const colour = rng(97 + chars.reduce((h, c) => h * 31 + c.charCodeAt(0), 7));
   const pick = (a: string[]) => a[Math.floor(colour() * a.length)];
-  return counting().map((numbers, r) => {
+  return counting(rows).map((numbers, r) => {
     const digits = numbers.join('');
     const step = PLATE_COLS / digits.length;
     // Dark digits in a row just before this one, per filter.
@@ -197,11 +208,14 @@ export function plateRows(text: string, aspect: number): PlateCell[][] {
   });
 }
 
-/** The filter template note: a counting exercise, with the plate as the written numbers. */
-export function plateNoteBlocks(): Block[] {
-  const last = plateLastNumber();
+/**
+ * The filter template note: a counting exercise, with the plate as the written numbers.
+ * `rows` is fixed now (see plateRowsFor), so the text's last number always matches the plate.
+ */
+export function plateNoteBlocks(rows: number): Block[] {
+  const last = plateLastNumber(rows);
   const before = `寫數字練習\n從 1 寫到 ${last}，不空格、不停筆。`;
   const after = `寫到 ${last} 花了 3 分 20 秒。\n下次試試看寫到 ${last * 2}。`;
   const lines = (text: string): Block[] => text.split('\n').map((t) => ({ id: uid(), type: 'text', text: t }));
-  return [...lines(before), { id: uid(), type: 'plate' }, ...lines(after)];
+  return [...lines(before), { id: uid(), type: 'plate', rows }, ...lines(after)];
 }

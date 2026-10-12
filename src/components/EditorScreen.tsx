@@ -38,7 +38,7 @@ import { COUNTRY_CODES } from '../lib/countryCodes';
 import { flipbookNoteBlocks, getFlipResult, getRevealMode, setFlipResult, setRevealMode, type RevealMode } from '../lib/flipbook';
 import Flipbook from './Flipbook';
 import Plate from './Plate';
-import { plateNoteBlocks } from '../lib/plate';
+import { plateNoteBlocks, plateRowsFor } from '../lib/plate';
 import { SHOPPING_LIST, getP11NoteId, getP11Result, setP11FeedbackId, setP11Note, setP11Result, withAnswer } from '../lib/predict11';
 import { activeTemplate, findTemplateNote, matchForcedItem, templateBlocks, templateLines } from '../lib/magic';
 import { getFlingStop, setFlingStop, useFlingStop } from '../lib/useFlingStop';
@@ -1054,7 +1054,13 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
   /** Creates the filter template note: its hidden number is the last secret input (else 2). */
   const newPlateNote = () => {
     const at = Date.now() - (3 + Math.random() * 3) * 86_400_000;
-    actions.createNote(note.folderId, plateNoteBlocks(), at);
+    // Fit the plate to this screen: the note area between the top bar and the bottom toolbar.
+    const scroller = scrollRef.current;
+    const cs = scroller ? getComputedStyle(scroller) : null;
+    const available = scroller && cs
+      ? scroller.clientHeight - (parseFloat(cs.paddingTop) || 0) - 90 - (parseFloat(cs.paddingBottom) || 0)
+      : window.innerHeight - 200;
+    actions.createNote(note.folderId, plateNoteBlocks(plateRowsFor(available)), at);
     overlay.toast('Filter note created');
   };
 
@@ -1364,7 +1370,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
             if (b.type === 'plate') {
               return (
                 <div key={b.id} className="block">
-                  <Plate />
+                  <Plate rows={b.rows} />
                 </div>
               );
             }
