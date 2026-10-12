@@ -1426,3 +1426,13 @@ textarea {
   user-select: none;
   -webkit-user-select: none;
 }
+
+/* ll prediction: the row time blinks once for each step read (restarted by a new key). */
+@keyframes p11-pulse {
+  0% { opacity: 1; }
+  35% { opacity: 0.15; }
+  100% { opacity: 1; }
+}
+.row-date.p11-pulse {
+  animation: p11-pulse 0.6s ease;
+}

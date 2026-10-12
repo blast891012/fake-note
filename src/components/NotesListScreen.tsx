@@ -39,11 +39,17 @@ export default function NotesListScreen({ folderId }: { folderId: string }) {
   // note's row time shows them, and a swipe on the list clears and starts over.
   const p11Id = getP11NoteId();
   const [p11Digits, setP11Digits] = useState<number[] | null>(null);
+  // Bumped whenever reading starts, restarts or gets an input: the row time blinks once, so
+  // each step shows even when the digit equals the one already there (13:11 reading a 1).
+  const [p11Pulse, setP11Pulse] = useState(0);
+  const p11Read = useRef(0);
   const p11Stop = useRef<(() => void) | null>(null);
   const p11Listen = () => {
     p11Stop.current?.();
     setP11Result(null);
     setP11Digits([]);
+    p11Read.current = 0;
+    setP11Pulse((n) => n + 1);
     // Read as the current Motion Mode does: number, card (suit, then rank) or country code.
     const mode = getMotionMode();
     p11Stop.current = listenForDigits(
@@ -51,10 +57,18 @@ export default function NotesListScreen({ folderId }: { folderId: string }) {
       ([a, b]) => {
         p11Stop.current = null;
         setP11Digits([a, b]);
+        if (p11Read.current < 2) {
+          p11Read.current = 2;
+          setP11Pulse((n) => n + 1);
+        }
         setP11Result(p11Answer(mode, a, b));
       },
       (st) => {
         setP11Digits(st.digits);
+        if (st.digits.length > p11Read.current) {
+          p11Read.current = st.digits.length;
+          setP11Pulse((n) => n + 1);
+        }
         // Once the first input is read, opening the note straight away means a 0 for the second:
         // a units 0 for numbers (40), a 10 for cards (♥10). Countries need both inputs.
         if (st.digits.length === 1 && mode !== 'country') {
@@ -345,7 +359,10 @@ export default function NotesListScreen({ folderId }: { folderId: string }) {
           <div className="row-main">
             <div className="row-title">{noteTitle(note)}</div>
             <div className="row-sub">
-              <span className="row-date">
+              <span
+                key={note.id === p11Id ? `p11-${p11Pulse}` : undefined}
+                className={`row-date ${note.id === p11Id && p11Pulse ? 'p11-pulse' : ''}`}
+              >
                 {note.id === p11Id && p11Digits && /^\d\d:\d\d$/.test(rowDate(tsOf(note)))
                   ? p11Time(rowDate(tsOf(note)), p11Digits)
                   : rowDate(tsOf(note))}
