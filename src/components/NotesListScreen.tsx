@@ -53,7 +53,11 @@ export default function NotesListScreen({ folderId }: { folderId: string }) {
         setP11Digits([a, b]);
         setP11Result(p11Answer(mode, a, b));
       },
-      (st) => setP11Digits(st.digits),
+      (st) => {
+        setP11Digits(st.digits);
+        // Number modes: once the tens are read, opening the note straight away means a units 0.
+        if (st.digits.length === 1 && mode !== 'card' && mode !== 'country') setP11Result(String(st.digits[0] * 10));
+      },
       mode === 'card' ? cardClassifier : undefined,
     );
   };

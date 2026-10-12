@@ -10,6 +10,13 @@ type Glyph = { w: number; strokes: Pt[][]; gap?: number; jitter?: number };
  * each digit is one or more strokes and has its own width, like real handwriting.
  */
 const DIGITS: Record<string, Glyph> = {
+  '0': {
+    w: 84,
+    strokes: [[
+      [50, 2], [26, 10], [10, 40], [4, 84], [10, 128], [30, 160], [54, 166], [74, 148],
+      [82, 110], [80, 62], [70, 24], [52, 4], [38, 8],
+    ]],
+  },
   '1': { w: 45, strokes: [[[4, 32], [22, 16], [38, 0], [38, 60], [37, 120], [36, 165]]] },
   '2': {
     w: 112,
