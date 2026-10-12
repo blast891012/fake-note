@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { handwrittenNumber } from '../lib/handwriting';
-import { PLATE_COLS, PLATE_LINE, PLATE_ROWS, plateAnswer, plateRows } from '../lib/plate';
+import { PLATE_COLS, PLATE_LINE, plateAnswer, plateRows } from '../lib/plate';
 
 /** Height of a handwritten digit, in px, before each digit's own variation. */
 const DIGIT = 37;
@@ -26,12 +26,12 @@ export default function Plate() {
     return () => ro.disconnect();
   }, []);
   const cellW = width / PLATE_COLS;
-  const height = PLATE_ROWS * PLATE_LINE;
 
   // Each digit as one SVG path, written by hand (every opening varies a little, like real writing).
-  const paths = useMemo(() => {
+  const { out: paths, height } = useMemo(() => {
     const rows = plateRows(plateAnswer(), PLATE_LINE / cellW);
     const out: { d: string; color: string }[] = [];
+    const height = rows.length * PLATE_LINE;
     rows.forEach((row, r) =>
       row.forEach((cell, c) => {
         if (!cell.color) return;
@@ -48,7 +48,7 @@ export default function Plate() {
         out.push({ d, color: cell.color });
       }),
     );
-    return out;
+    return { out, height };
   }, [cellW]);
 
   return (
