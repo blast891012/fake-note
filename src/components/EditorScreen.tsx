@@ -929,39 +929,55 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
         },
         modeItem(),
         {
-          label: 'Motion Debug',
-          detail: motionDebug ? 'On · faint status at the top' : 'Off',
-          checked: motionDebug,
-          onSelect: toggleMotionDebug,
+          label: 'Input Settings',
+          detail: 'Sensitivity, lift boost, debug',
+          submenu: [
+            [
+              sensitivityItem(),
+              liftBoostItem(),
+              {
+                label: 'Motion Debug',
+                detail: motionDebug ? 'On · faint status at the top' : 'Off',
+                checked: motionDebug,
+                onSelect: toggleMotionDebug,
+              },
+            ],
+          ],
         },
-        sensitivityItem(),
-        liftBoostItem(),
         revealItem(),
         {
-          label: '11 Prediction',
-          detail: 'Tap “Notes” in the list to read two digits',
+          label: 'New Notes',
+          detail: 'Notes to set up before a show',
           submenu: [
             [
               { label: 'New 11 Note', detail: 'Two lines (ll); the answer waits one screen below', onSelect: newElevenNote },
-              { label: 'New Shopping List', detail: 'Its apples / eggs show what was read', onSelect: newShoppingList },
+              { label: 'New Filter Note', detail: 'Red / blue cellophane shows the number', onSelect: newPlateNote },
+              {
+                label: 'New Shopping List',
+                detail: 'Its apples / eggs show what “Notes” read (for the 11 and filter notes)',
+                onSelect: newShoppingList,
+              },
+            ],
+            [
+              { label: 'New Flipbook Note', detail: 'Used with Reveal → Flipbook', onSelect: newFlipbookNote },
+              { label: 'New Fling List', detail: 'Spaced country list; first fling stops on your words', onSelect: newFlingList },
             ],
           ],
         },
         {
-          label: 'Fling List',
-          detail: parseFlingWords(getFlingWordsText()).join(' · '),
+          label: 'Fling',
+          detail: `${flingStop ? 'Stop on' : 'Stop off'} · ${parseFlingWords(getFlingWordsText()).join(' · ')}`,
           submenu: [
             [
-              { label: 'New Fling List', detail: 'Spaced country list; first fling stops on your words', onSelect: newFlingList },
+              {
+                label: 'Fling Stop',
+                detail: flingStop ? 'On · first fling in the list note lands on the answer' : 'Off',
+                checked: flingStop,
+                onSelect: toggleFlingStop,
+              },
               { label: 'Words…', detail: parseFlingWords(getFlingWordsText()).join(' · '), onSelect: editFlingWords },
             ],
           ],
-        },
-        {
-          label: 'Fling Stop',
-          detail: flingStop ? 'On · first fling in the list note lands on the answer' : 'Off',
-          checked: flingStop,
-          onSelect: toggleFlingStop,
         },
       ],
       data.templates.map((t) => ({
@@ -1037,7 +1053,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
     };
   };
 
-  /** Long-press menu entry: write the secret input as handwriting now, or keep it for the flipbook. */
+  /** Long-press menu entry: write the secret input as handwriting now, or keep it for the flipbook note. */
   const revealItem = (): MenuItem => {
     const current = getRevealMode();
     const pick = (m: RevealMode) => () => setRevealMode(m);
@@ -1054,10 +1070,6 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
             onSelect: pick('flipbook'),
           },
         ],
-        [
-          { label: 'New Flipbook Note', onSelect: newFlipbookNote },
-          { label: 'New Filter Note', detail: 'Red / blue cellophane shows the number', onSelect: newPlateNote },
-        ],
       ],
     };
   };
@@ -1069,7 +1081,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
     overlay.toast('Flipbook note created');
   };
 
-  /** Creates the filter template note: its hidden number is the last secret input (else 2). */
+  /** Creates the filter template note: its hidden number is what “Notes” reads on the list (else neutral). */
   const newPlateNote = () => {
     const at = Date.now() - (3 + Math.random() * 3) * 86_400_000;
     // Fit the plate to this screen: the note area between the top bar and the bottom toolbar.
