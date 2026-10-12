@@ -20,6 +20,7 @@ export const PLATE_ROWS = 21;
 export const PLATE_LINE = 50;
 /** Pen width of the hidden number, in cells. */
 const PEN_CELLS = 2.8;
+const PEN_CELLS_SIDEWAYS = 1.7;
 
 /**
  * Colours that turn dark under a red filter: blues only. Green and cyan were dropped because
@@ -49,14 +50,35 @@ export function plateAnswer(): string {
   return r && /^\d{1,2}$/.test(r) ? r : '2';
 }
 
+const SIDEWAYS_KEY = 'fake-note:plate-sideways';
 /**
- * Whether a point lies inside `text`, written as one tall number filling the plate with a
- * thick pen (the note's own handwriting shapes). A pen of even width reads far better at
- * this coarse resolution than a bold font, whose thin joins get lost.
+ * Sideways: the hidden number lies on its side and only reads once the phone is turned a
+ * quarter to the left (the plate's right edge becomes the top). Upright otherwise.
+ */
+export function getPlateSideways(): boolean {
+  try {
+    return localStorage.getItem(SIDEWAYS_KEY) === 'on';
+  } catch {
+    return false;
+  }
+}
+export function setPlateSideways(on: boolean) {
+  try {
+    localStorage.setItem(SIDEWAYS_KEY, on ? 'on' : 'off');
+  } catch {
+    /* private mode: this session only */
+  }
+}
+
+/**
+ * Whether a point lies inside `text`, written with a thick pen (the note's own handwriting
+ * shapes). A pen of even width reads far better at this coarse resolution than a bold font,
+ * whose thin joins get lost. Upright, the number is stretched to fill the whole tall plate;
+ * sideways, it spans the plate's width as its height and about half the plate's length.
  * Points are in cell units (x across, row down); `aspect` is a cell's height divided by its
  * width, so the number keeps its shape on screen.
  */
-function mask(text: string, aspect: number): (x: number, row: number) => boolean {
+function mask(text: string, aspect: number, sideways: boolean): (x: number, row: number) => boolean {
   const unit = 10; // canvas pixels per cell width
   const W = PLATE_COLS * unit;
   const H = Math.round(PLATE_ROWS * unit * aspect);
@@ -65,25 +87,31 @@ function mask(text: string, aspect: number): (x: number, row: number) => boolean
   canvas.height = H;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) return () => false;
-  ctx.lineWidth = PEN_CELLS * unit;
+  // Sideways the number is only the plate's width tall, so a lighter pen keeps its holes open.
+  ctx.lineWidth = (sideways ? PEN_CELLS_SIDEWAYS : PEN_CELLS) * unit;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
+  // Lay the number out in the frame of whoever reads it: for sideways that is the plate
+  // turned a quarter to the left, so reading (u, v) lands on the plate at (W - v, u).
+  if (sideways) ctx.setTransform(0, 1, -1, 0, W, 0);
+  const [RW, RH] = sideways ? [H, W] : [W, H];
   const chars = [...text];
-  const slotW = W / chars.length;
+  const slotW = RW / chars.length;
   chars.forEach((ch, k) => {
     const strokes = handwrittenNumber(ch, 0, 0, 1);
     const xs = strokes.flatMap((st) => st.points.filter((_, i) => i % 3 === 0));
     const ys = strokes.flatMap((st) => st.points.filter((_, i) => i % 3 === 1));
     const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-    // Fill the slot inside the pen's reach; a narrow digit (1) is not widened past its shape.
-    const sy = (H - ctx.lineWidth * 1.2) / (y1 - y0);
-    const sx = Math.min((slotW - ctx.lineWidth * 1.2) / (x1 - x0), sy * 0.9);
+    // Fill the height inside the pen's reach; the width follows, never more than STRETCH
+    // times the shape's own proportions (and a narrow digit, the 1, is not widened).
+    const sy = (RH - ctx.lineWidth * 1.2) / (y1 - y0);
+    const sx = Math.min((slotW - ctx.lineWidth * 1.2) / (x1 - x0), sy * (sideways ? 3 : 0.9));
     const cx = (k + 0.5) * slotW;
     for (const st of strokes) {
       ctx.beginPath();
       for (let i = 0; i < st.points.length; i += 3) {
         const X = cx + (st.points[i] - (x0 + x1) / 2) * sx;
-        const Y = H / 2 + (st.points[i + 1] - (y0 + y1) / 2) * sy;
+        const Y = RH / 2 + (st.points[i + 1] - (y0 + y1) / 2) * sy;
         if (i) ctx.lineTo(X, Y);
         else ctx.moveTo(X, Y);
       }
@@ -134,8 +162,8 @@ export const plateLastNumber = () => Number(counting().at(-1)!.at(-1));
  * never more than three in a row, so it never forms a solid blue line; outside, a few lone
  * blue decoys keep blue from belonging to one area only.
  */
-export function plateRows(text: string, aspect: number): PlateCell[][] {
-  const inside = mask(text, aspect);
+export function plateRows(text: string, aspect: number, sideways = getPlateSideways()): PlateCell[][] {
+  const inside = mask(text, aspect, sideways);
   const colour = rng(97 + [...text].reduce((h, c) => h * 31 + c.charCodeAt(0), 7));
   const pick = (a: string[]) => a[Math.floor(colour() * a.length)];
   return counting().map((numbers, r) => {
