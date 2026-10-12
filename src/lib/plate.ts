@@ -8,6 +8,7 @@
 
 import type { Block } from '../types';
 import { getFlipResult } from './flipbook';
+import { handwrittenNumber } from './handwriting';
 import { uid } from './id';
 
 /**
@@ -17,6 +18,8 @@ import { uid } from './id';
 export const PLATE_COLS = 11;
 export const PLATE_ROWS = 21;
 export const PLATE_LINE = 50;
+/** Pen width of the hidden number, in cells. */
+const PEN_CELLS = 2.8;
 
 /**
  * Colours that turn dark under a red filter: blues only. Green and cyan were dropped because
@@ -47,7 +50,9 @@ export function plateAnswer(): string {
 }
 
 /**
- * Whether a point lies inside `text`, drawn as one tall bold number filling the plate.
+ * Whether a point lies inside `text`, written as one tall number filling the plate with a
+ * thick pen (the note's own handwriting shapes). A pen of even width reads far better at
+ * this coarse resolution than a bold font, whose thin joins get lost.
  * Points are in cell units (x across, row down); `aspect` is a cell's height divided by its
  * width, so the number keeps its shape on screen.
  */
@@ -60,23 +65,30 @@ function mask(text: string, aspect: number): (x: number, row: number) => boolean
   canvas.height = H;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) return () => false;
-  ctx.font = '900 100px -apple-system, "Helvetica Neue", Arial, sans-serif';
+  ctx.lineWidth = PEN_CELLS * unit;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
   const chars = [...text];
   const slotW = W / chars.length;
   chars.forEach((ch, k) => {
-    const m = ctx.measureText(ch);
-    const gw = m.actualBoundingBoxLeft + m.actualBoundingBoxRight;
-    const gh = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent;
-    // Stretch the glyph to fill its slot: most of the width and almost the whole height.
-    const sx = (slotW * 0.86) / gw;
-    const sy = (H * 0.94) / gh;
-    ctx.setTransform(sx, 0, 0, sy, k * slotW + slotW / 2, H / 2);
-    // An outline on top of the fill: thin parts (the 4's diagonal, the 1) get wide enough to
-    // catch a digit, whatever weight the system font really has.
-    ctx.lineWidth = 3;
-    ctx.lineJoin = 'round';
-    ctx.strokeText(ch, m.actualBoundingBoxLeft - gw / 2, m.actualBoundingBoxAscent - gh / 2);
-    ctx.fillText(ch, m.actualBoundingBoxLeft - gw / 2, m.actualBoundingBoxAscent - gh / 2);
+    const strokes = handwrittenNumber(ch, 0, 0, 1);
+    const xs = strokes.flatMap((st) => st.points.filter((_, i) => i % 3 === 0));
+    const ys = strokes.flatMap((st) => st.points.filter((_, i) => i % 3 === 1));
+    const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    // Fill the slot inside the pen's reach; a narrow digit (1) is not widened past its shape.
+    const sy = (H - ctx.lineWidth * 1.2) / (y1 - y0);
+    const sx = Math.min((slotW - ctx.lineWidth * 1.2) / (x1 - x0), sy * 0.9);
+    const cx = (k + 0.5) * slotW;
+    for (const st of strokes) {
+      ctx.beginPath();
+      for (let i = 0; i < st.points.length; i += 3) {
+        const X = cx + (st.points[i] - (x0 + x1) / 2) * sx;
+        const Y = H / 2 + (st.points[i + 1] - (y0 + y1) / 2) * sy;
+        if (i) ctx.lineTo(X, Y);
+        else ctx.moveTo(X, Y);
+      }
+      ctx.stroke();
+    }
   });
   const data = ctx.getImageData(0, 0, W, H).data;
   return (x, row) => {
@@ -132,7 +144,7 @@ export function plateRows(text: string, aspect: number): PlateCell[][] {
     let run = 0; // blue digits in a row just before this one
     return [...digits].map((ch, i) => {
       const x = (i + 0.5) * step;
-      const dark = inside(x, r) ? colour() < (run >= 3 ? 0.25 : 0.88) : run === 0 && colour() < 0.05;
+      const dark = inside(x, r) ? colour() < (run >= 4 ? 0.6 : 0.95) : run === 0 && colour() < 0.03;
       run = dark ? run + 1 : 0;
       return { ch, x, color: dark ? pick(DARK) : pick(LIGHT) };
     });
