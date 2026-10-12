@@ -28,7 +28,8 @@ export const PLATE_ROWS = 21;
  * and the bottom toolbar.
  */
 export function plateRowsFor(available: number): number {
-  const opening = 76; // title and first line of the note, above the plate
+  // The title above the plate, the plate's top margin, and the drawing's own padding and spacing.
+  const opening = 36 + PLATE_TOP + 40;
   return Math.max(10, Math.min(30, Math.floor((available - opening) / PLATE_LINE)));
 }
 /** Bar width of the hidden number's segments, in cells. */
@@ -153,8 +154,6 @@ function counting(plateRows: number): string[][] {
   }
 }
 
-/** The number the counting ends on. */
-export const plateLastNumber = (rows: number) => Number(counting(rows).at(-1)!.at(-1));
 
 /**
  * Two hidden numbers at once, one per filter. A digit's colour says which filter darkens it:
@@ -268,6 +267,11 @@ export function plateStrokes(answer: string | null, width: number, rows: number,
   return strokes;
 }
 
+/**
+ * Room above the first row: big digits and the rows' tilt reach above it, and a drawing is not
+ * drawn beyond its own top edge.
+ */
+const PLATE_TOP = 18;
 /** Side margin of the note's text; drawings span the whole screen width. */
 const NOTE_MARGIN = 20;
 
@@ -282,7 +286,7 @@ export function plateDrawing(
   extra: Stroke[] = [],
   id = uid(),
 ): DrawingBlock | null {
-  const digits = plateStrokes(answer, canvasWidth - 2 * NOTE_MARGIN, rows, NOTE_MARGIN, 0);
+  const digits = plateStrokes(answer, canvasWidth - 2 * NOTE_MARGIN, rows, NOTE_MARGIN, PLATE_TOP);
   const strokes = [...digits, ...extra];
   const out = exportDrawing(strokes, canvasWidth, false);
   if (!out) return null;
@@ -290,14 +294,11 @@ export function plateDrawing(
 }
 
 /**
- * The filter template note: a counting exercise, with the plate as the written numbers.
- * `rows` is fixed now (see plateRowsFor), so the text's last number always matches the plate.
+ * The filter template note: a title and the plate (the counting, handwritten), nothing else.
+ * `rows` is fitted to the screen it is made on (see plateRowsFor).
  */
 export function plateNoteBlocks(rows: number, canvasWidth: number): Block[] {
-  const last = plateLastNumber(rows);
-  const before = `New Note\n從 1 寫到 ${last}，不空格、不停筆。`;
-  const after = `寫到 ${last} 花了 3 分 20 秒。\n下次試試看寫到 ${last * 2}。`;
-  const lines = (text: string): Block[] => text.split('\n').map((t) => ({ id: uid(), type: 'text', text: t }));
+  // Only the title is typed; everything else is the handwritten plate.
   const plate = plateDrawing(null, rows, canvasWidth);
-  return [...lines(before), ...(plate ? [plate] : []), ...lines(after)];
+  return [{ id: uid(), type: 'text', text: 'New Note' }, ...(plate ? [plate] : []), { id: uid(), type: 'text', text: '' }];
 }
