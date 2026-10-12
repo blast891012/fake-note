@@ -882,9 +882,9 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
     overlay.toast('ll note created');
   };
 
-  /** The shopping list whose preview shows the reading on the notes list (backdated a few days). */
+  /** The shopping list whose preview shows the reading on the notes list (10–20 days old: “Previous 30 Days”). */
   const newShoppingList = () => {
-    const at = Date.now() - (2 + Math.random() * 3) * 86_400_000;
+    const at = Date.now() - (10 + Math.random() * 10) * 86_400_000;
     const blocks: Block[] = SHOPPING_LIST.map((text) => ({ id: uid(), type: 'text', text }));
     setP11FeedbackId(actions.createNote(note.folderId, blocks, at));
     overlay.toast('Shopping list created');
