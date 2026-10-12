@@ -2,8 +2,8 @@
  * Filter plate: a page of the note filled with handwritten coloured digits, counting up from 1.
  * Seen through red cellophane only the blue digits stay dark (the others are full red and
  * vanish into the bright page), and the blue digits are the ones inside one big number in
- * digital clock digits, lying on its side - so with the phone turned, the filter shows that
- * number built out of the little digits. The plate is taller than the screen: at first only
+ * digital clock digits - so the filter shows that number, upright, built out of the little
+ * digits. The plate is taller than the screen: at first only
  * part of the number is in view.
  */
 
@@ -19,7 +19,7 @@ export const PLATE_COLS = 10;
 export const PLATE_ROWS = 21;
 export const PLATE_LINE = 50;
 /** Bar width of the hidden number's segments, in cells. */
-const PEN_CELLS = 1.7;
+const PEN_CELLS = 2.2;
 
 /**
  * Colours that turn dark under a red filter: blues only, and only those with almost no red
@@ -71,10 +71,8 @@ const LIT: Record<string, string> = {
 };
 
 /**
- * Whether a point lies inside `text`, drawn as digital clock digits lying on their side: they
- * read once the phone is turned a quarter to the left (the plate's right edge becomes the
- * top). Each digit is as tall as the plate is wide and up to about half the plate long. Clock
- * segments are straight bars along the plate's rows and columns, so they stay clear at this
+ * Whether a point lies inside `text`, drawn as upright digital clock digits stretched over the
+ * whole plate (side by side when there are two). Clock segments are straight bars along the plate's rows and columns, so they stay clear at this
  * coarse resolution. Points are in cell units (x across, row down); `aspect` is a cell's
  * height divided by its width, so the number keeps its shape on screen.
  */
@@ -89,16 +87,13 @@ function mask(text: string, aspect: number): (x: number, row: number) => boolean
   if (!ctx) return () => false;
   ctx.lineWidth = PEN_CELLS * unit;
   ctx.lineCap = 'square';
-  // Lay the number out as the reader sees it, with the phone turned: reading (u, v) lands on
-  // the plate at (W - v, u). The reader's page is H wide and W tall.
-  ctx.setTransform(0, 1, -1, 0, W, 0);
   const chars = [...text];
-  const slotW = H / chars.length;
-  const sy = (W - ctx.lineWidth * 1.2) / SEG_H;
-  const sx = Math.min((slotW - ctx.lineWidth * 1.2) / SEG_W, sy * 3);
+  const slotW = W / chars.length;
+  const sy = (H - ctx.lineWidth * 1.2) / SEG_H;
+  const sx = (slotW - ctx.lineWidth * 1.2) / SEG_W;
   chars.forEach((ch, k) => {
     const left = (k + 0.5) * slotW - (SEG_W * sx) / 2;
-    const top = (W - SEG_H * sy) / 2;
+    const top = (H - SEG_H * sy) / 2;
     for (const seg of LIT[ch] ?? '') {
       const [x0, y0, x1, y1] = SEGMENTS[seg];
       ctx.beginPath();
@@ -160,7 +155,7 @@ const FOR_NONE = ['#ff40ff', '#f070ff', '#ff66ff', '#f55cff', '#ff80ff', '#ff4df
  * change; only the colours depend on the hidden number.
  *
  * One digit: red shows it. Inside it nearly every digit is blue (a run is broken only after
- * four); outside, lone blue decoys keep blue from belonging to one area only.
+ * four); outside there are no blue digits.
  * Two digits: red shows the first, blue the second. Each is decided on its own the same way,
  * and a digit dark for both filters is green.
  */
@@ -177,11 +172,7 @@ export function plateRows(text: string, aspect: number): PlateCell[][] {
     // Dark digits in a row just before this one, per filter.
     let runRed = 0;
     let runBlue = 0;
-    // The clock shape reads clearly enough to afford a decoy in every ten digits outside
-    // (fewer per filter with two, so the page is not crowded with both kinds).
-    const decoy = two ? 0.07 : 0.1;
-    const dark = (inside: boolean, run: number) =>
-      inside ? colour() < (run >= 4 ? 0.6 : 0.95) : run === 0 && colour() < decoy;
+    const dark = (inside: boolean, run: number) => inside && colour() < (run >= 4 ? 0.6 : 0.95);
     return [...digits].map((ch, i) => {
       const x = (i + 0.5) * step;
       const red = dark(inRed(x, r), runRed);

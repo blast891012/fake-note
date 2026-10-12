@@ -1038,7 +1038,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
         ],
         [
           { label: 'New Flipbook Note', onSelect: newFlipbookNote },
-          { label: 'New Filter Note', detail: 'Red cellophane, phone turned left', onSelect: newPlateNote },
+          { label: 'New Filter Note', detail: 'Red / blue cellophane shows the number', onSelect: newPlateNote },
         ],
       ],
     };
