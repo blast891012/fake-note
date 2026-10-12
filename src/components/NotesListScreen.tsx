@@ -10,8 +10,8 @@ import { DELETED_FOLDER_ID, DEFAULT_FOLDER_ID, type Note, type SortBy } from '..
 import { dateGroup, rowDate } from '../lib/date';
 import { matchesQuery, noteThumbnail, notePreview, noteTitle } from '../lib/note';
 import type { SwipeDir } from '../lib/magic';
-import { cardClassifier, getMotionMode, listenForDigits, requestMotionPermission } from '../lib/motionInput';
-import { getP11NoteId, p11Answer, p11Time, setP11Result } from '../lib/predict11';
+import { SUITS, cardClassifier, getMotionMode, listenForDigits, requestMotionPermission } from '../lib/motionInput';
+import { feedbackPreview, getP11FeedbackId, getP11NoteId, p11Answer, setP11Result } from '../lib/predict11';
 
 const SORT_LABELS: Record<SortBy, string> = { edited: 'Date Edited', created: 'Date Created', title: 'Title' };
 
@@ -39,7 +39,11 @@ export default function NotesListScreen({ folderId }: { folderId: string }) {
   // note's row time shows them, and a swipe on the list clears and starts over.
   const p11Id = getP11NoteId();
   const [p11Digits, setP11Digits] = useState<number[] | null>(null);
+  const feedbackId = getP11FeedbackId();
   const p11Stop = useRef<(() => void) | null>(null);
+  /** The shopping list's preview shows what opening the ll note would reveal, while reading. */
+  const previewOf = (note: Note) =>
+    note.id === feedbackId && p11Digits ? feedbackPreview(notePreview(note), p11Digits) : notePreview(note);
   const p11Listen = () => {
     p11Stop.current?.();
     setP11Result(null);
@@ -53,7 +57,14 @@ export default function NotesListScreen({ folderId }: { folderId: string }) {
         setP11Digits([a, b]);
         setP11Result(p11Answer(mode, a, b));
       },
-      (st) => setP11Digits(st.digits),
+      (st) => {
+        setP11Digits(st.digits);
+        // Once the first input is read, opening the note straight away means a 0 for the second:
+        // a units 0 for numbers (40), a 10 for cards (♥10). Countries need both inputs.
+        if (st.digits.length === 1 && mode !== 'country') {
+          setP11Result(mode === 'card' ? `${SUITS[st.digits[0]]}10` : String(st.digits[0] * 10));
+        }
+      },
       mode === 'card' ? cardClassifier : undefined,
     );
   };
@@ -308,7 +319,7 @@ export default function NotesListScreen({ folderId }: { folderId: string }) {
             ) : (
               <div className="gallery-text">
                 <b>{noteTitle(note)}</b>
-                <span>{notePreview(note)}</span>
+                <span>{previewOf(note)}</span>
               </div>
             )}
             {selecting && <span className={`select-circle ${isSel ? 'on' : ''}`}>{isSel && <Check size={14} />}</span>}
@@ -338,12 +349,8 @@ export default function NotesListScreen({ folderId }: { folderId: string }) {
           <div className="row-main">
             <div className="row-title">{noteTitle(note)}</div>
             <div className="row-sub">
-              <span className="row-date">
-                {note.id === p11Id && p11Digits && /^\d\d:\d\d$/.test(rowDate(tsOf(note)))
-                  ? p11Time(rowDate(tsOf(note)), p11Digits)
-                  : rowDate(tsOf(note))}
-              </span>
-              <span className="row-preview">{locked ? 'Locked' : notePreview(note)}</span>
+              <span className="row-date">{rowDate(tsOf(note))}</span>
+              <span className="row-preview">{locked ? 'Locked' : previewOf(note)}</span>
             </div>
           </div>
           {thumb && (

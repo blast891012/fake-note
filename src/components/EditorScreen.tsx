@@ -37,7 +37,7 @@ import { handwritingWidth, handwrittenNumber } from '../lib/handwriting';
 import { COUNTRY_CODES } from '../lib/countryCodes';
 import { flipbookNoteBlocks, getFlipResult, getRevealMode, setFlipResult, setRevealMode, type RevealMode } from '../lib/flipbook';
 import Flipbook from './Flipbook';
-import { getP11NoteId, getP11Result, setP11Note, setP11Result, withAnswer } from '../lib/predict11';
+import { SHOPPING_LIST, getP11NoteId, getP11Result, setP11FeedbackId, setP11Note, setP11Result, withAnswer } from '../lib/predict11';
 import { activeTemplate, findTemplateNote, matchForcedItem, templateBlocks, templateLines } from '../lib/magic';
 import { getFlingStop, setFlingStop, useFlingStop } from '../lib/useFlingStop';
 import {
@@ -882,6 +882,14 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
     overlay.toast('ll note created');
   };
 
+  /** The shopping list whose preview shows the reading on the notes list (backdated a few days). */
+  const newShoppingList = () => {
+    const at = Date.now() - (2 + Math.random() * 3) * 86_400_000;
+    const blocks: Block[] = SHOPPING_LIST.map((text) => ({ id: uid(), type: 'text', text }));
+    setP11FeedbackId(actions.createNote(note.folderId, blocks, at));
+    overlay.toast('Shopping list created');
+  };
+
   const toggleFlingStop = () => {
     setFlingStop(!flingStop);
     setFlingStopState(!flingStop);
@@ -912,7 +920,12 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
         {
           label: '11 Prediction',
           detail: 'Tap “Notes” in the list to read two digits',
-          submenu: [[{ label: 'New 11 Note', detail: 'Two lines (ll); the answer waits one screen below', onSelect: newElevenNote }]],
+          submenu: [
+            [
+              { label: 'New 11 Note', detail: 'Two lines (ll); the answer waits one screen below', onSelect: newElevenNote },
+              { label: 'New Shopping List', detail: 'Its apples / eggs show what was read', onSelect: newShoppingList },
+            ],
+          ],
         },
         {
           label: 'Fling List',

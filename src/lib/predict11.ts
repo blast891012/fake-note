@@ -7,8 +7,8 @@ import { SUITS, rankLabel, type MotionMode } from './motionInput';
 /**
  * ll prediction: a handwritten note shows two lines (“ll”). On the notes list, tapping the
  * “Notes” title reads two inputs by Motion Input, as the current Motion Mode reads them
- * (number, card or country); the prediction note's row time quietly shows them as digits
- * (21:3a, then 21:ab) and a swipe on the list clears and starts over. When the note is
+ * (number, card or country); a shopping list's preview quietly shows them as its apple and
+ * egg counts (0 / 0, a / 0, a / b) and a swipe on the list clears and starts over. When the note is
  * opened, the answer is written about one screen below the lines, so it only appears on scrolling.
  */
 
@@ -52,11 +52,21 @@ export function p11Answer(mode: MotionMode, a: number, b: number): string | null
   return String(a * 10 + b);
 }
 
-/** What the prediction row shows for its time while reading: 21:30 → 21:34 → 21:47. */
-export function p11Time(time: string, digits: number[]): string {
-  if (!digits.length) return time;
-  if (digits.length === 1) return time.slice(0, -1) + digits[0];
-  return time.slice(0, -2) + digits[0] + digits[1];
+const FEEDBACK_KEY = 'fake-note:p11-feedback';
+export const getP11FeedbackId = () => read(FEEDBACK_KEY);
+export const setP11FeedbackId = (id: string) => write(FEEDBACK_KEY, id);
+
+/** The feedback note: an ordinary shopping list whose first two counts show the reading. */
+export const SHOPPING_LIST = ['購物清單', '蘋果 3 顆', '雞蛋 6 顆', '牛奶 1 瓶', '吐司', '咖啡豆'];
+
+/**
+ * The shopping list's preview while reading: apples and eggs show what opening the ll note
+ * would reveal — 0 / 0 once reading starts, a / 0 after the first input, a / b after both.
+ */
+export function feedbackPreview(preview: string, digits: number[]): string {
+  const apples = digits[0] ?? 0;
+  const eggs = digits[1] ?? 0;
+  return preview.replace(/蘋果\s*\d+\s*顆/, `蘋果 ${apples} 顆`).replace(/雞蛋\s*\d+\s*顆/, `雞蛋 ${eggs} 顆`);
 }
 
 /**
