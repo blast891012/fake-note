@@ -53,6 +53,8 @@ export interface FlipbookBlock {
 export interface PlateBlock {
   id: string;
   type: 'plate';
+  /** Rows of digits, fitted to the screen it was made on (older plates: PLATE_ROWS). */
+  rows?: number;
 }
 
 export type Block = TextBlock | CheckBlock | ImageBlock | DrawingBlock | FlipbookBlock | PlateBlock;
