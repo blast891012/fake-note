@@ -22,16 +22,18 @@ export const PLATE_LINE = 50;
 const PEN_CELLS = 2.2;
 
 /**
- * Colours that turn dark under a red filter: blues only, and only those with almost no red
- * (R ≤ 48), so every digit of the hidden number goes fully black. Green and cyan were dropped
- * because they stand out most against the warm colours to the naked eye.
+ * Colours that turn dark under a red filter: blues with almost no red (R ≤ 41), so every digit
+ * of the hidden number goes black. They are mid, sky-ish blues rather than deep ones, so they
+ * are about as light as the other colours (luminance ~130 vs ~145) and do not stand out as
+ * darker ink to the naked eye.
  */
-const DARK = ['#2962ff', '#2979ff', '#304ffe', '#1e88e5', '#1565c0'];
+const DARK = ['#0091ea', '#039be5', '#2196f3', '#00a2ff', '#29b6f6', '#1e88e5'];
 /**
- * Full-red colours that vanish under the filter, weighted towards magenta and pink-violet so the
- * blues always have neighbours of a similar hue.
+ * Full-red colours that vanish under the filter, weighted towards magenta, pink-violet and
+ * lavender so the blues always have neighbours of a similar hue; a little orange and pink for
+ * variety (the bright yellows were dropped: much lighter than everything else).
  */
-const LIGHT = ['#ff40ff', '#f070ff', '#ff66ff', '#f55cff', '#ff40ff', '#f070ff', '#ff4081', '#ff5252', '#ffab40', '#ffb300', '#f48fb1'];
+const LIGHT = ['#ff40ff', '#f070ff', '#ff66ff', '#f55cff', '#ff80ff', '#ea80fc', '#ff4081', '#ff80ab', '#ff6e40', '#ffab40'];
 
 /** Small seeded RNG so the page is the same every time it is opened. */
 function rng(seed: number) {
@@ -144,10 +146,10 @@ export const plateLastNumber = () => Number(counting().at(-1)!.at(-1));
  * through red only what has almost no red stays dark, through blue only what has almost no
  * blue. Each class is a set of hues (all bright, R or B at 255 where they must vanish).
  */
-const FOR_RED = ['#2962ff', '#2979ff', '#304ffe', '#1e88e5', '#1565c0']; // blue: dark under red only
-const FOR_BLUE = ['#ff3d00', '#ff6d00', '#ff9100', '#ffab00', '#ffc400']; // orange/amber: dark under blue only
-const FOR_BOTH = ['#00b300', '#1faa00', '#00a000', '#2e7d32']; // green: dark under both
-const FOR_NONE = ['#ff40ff', '#f070ff', '#ff66ff', '#f55cff', '#ff80ff', '#ff4dff']; // magenta: vanishes under both
+const FOR_RED = DARK; // blue: dark under red only
+const FOR_BLUE = ['#ff6d00', '#ff9100', '#ffab00', '#ff7a1a', '#f9a825']; // orange/amber: dark under blue only
+const FOR_BOTH = ['#00b300', '#1faa00', '#00a040', '#43a047']; // green: dark under both
+const FOR_NONE = ['#ff40ff', '#f070ff', '#ff66ff', '#f55cff', '#ff80ff', '#ea80fc', '#ff8cff']; // magenta/lavender: vanishes under both
 
 /**
  * The plate's rows. A row's digits are spread evenly across it (a row that could not take
