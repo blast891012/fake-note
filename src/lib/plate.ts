@@ -255,13 +255,32 @@ const jitter = (a: number) => (Math.random() * 2 - 1) * a;
  * writing quickly. Varies on every call.
  */
 export function plateStrokes(answer: string | null, width: number, rows: number, left = 0, top = 0): Stroke[] {
+  return plateLayout(answer, width, rows, left, top).strokes;
+}
+
+/** Where one handwritten digit of the plate sits, so it can be rewritten in place. */
+export interface PlateSpot {
+  x: number;
+  y: number;
+  size: number;
+  color: string;
+}
+
+/**
+ * The plate's strokes, plus the last two digits of its last number (the bottom-right corner):
+ * where their strokes start and where each one sits, for showing an input there.
+ */
+function plateLayout(answer: string | null, width: number, rows: number, left: number, top: number) {
   const cellW = width / PLATE_COLS;
   const strokes: Stroke[] = [];
-  plateRows(answer, PLATE_LINE / cellW, rows).forEach((row, r) => {
+  const grid = plateRows(answer, PLATE_LINE / cellW, rows);
+  const lastRow = grid.length - 1;
+  const tail = { start: 0, spots: [] as PlateSpot[], digits: '' };
+  grid.forEach((row, r) => {
     // Each row runs a little uphill or downhill and starts a little off, like a line written freehand.
     const tilt = jitter(0.06);
     const shift = jitter(cellW * 0.15);
-    row.forEach((cell) => {
+    row.forEach((cell, c) => {
       // Sizes all over the place, but never tiny: a quarter of the digits clearly bigger, a few
       // a little smaller, the rest a bit either way (never below 85%, which no finger writes).
       const roll = Math.random();
@@ -269,13 +288,19 @@ export function plateStrokes(answer: string | null, width: number, rows: number,
       const cx = cell.x * cellW;
       const x = left + cx + shift + jitter(cellW * 0.16);
       const y = top + (r + 0.5) * PLATE_LINE + (cx - width / 2) * tilt + jitter(PLATE_LINE * 0.12) + (size - 1) * DIGIT * 0.3;
-      for (const st of handwrittenNumber(cell.ch, x, y, (DIGIT * size) / 168)) {
-        strokes.push({ ...st, color: cell.color, width: PEN });
+      if (r === lastRow && c >= row.length - 2) {
+        if (!tail.spots.length) tail.start = strokes.length;
+        tail.spots.push({ x, y, size, color: cell.color });
+        tail.digits += cell.ch;
       }
+      strokes.push(...digitStrokes(cell.ch, { x, y, size, color: cell.color }));
     });
   });
-  return strokes;
+  return { strokes, tail };
 }
+
+const digitStrokes = (ch: string, spot: PlateSpot): Stroke[] =>
+  handwrittenNumber(ch, spot.x, spot.y, (DIGIT * spot.size) / 168).map((st) => ({ ...st, color: spot.color, width: PEN }));
 
 /**
  * Room above the first row: big digits and the rows' tilt reach above it, and a drawing is not
@@ -296,11 +321,46 @@ export function plateDrawing(
   extra: Stroke[] = [],
   id = uid(),
 ): DrawingBlock | null {
-  const digits = plateStrokes(answer, canvasWidth - 2 * NOTE_MARGIN, rows, NOTE_MARGIN, PLATE_TOP);
+  const { strokes: digits, tail } = plateLayout(answer, canvasWidth - 2 * NOTE_MARGIN, rows, NOTE_MARGIN, PLATE_TOP);
   const strokes = [...digits, ...extra];
   const out = exportDrawing(strokes, canvasWidth, false);
   if (!out) return null;
-  return { id, type: 'drawing', strokes, canvasWidth, fullCanvas: true, plate: { rows, strokes: digits.length, shown: answer }, ...out };
+  return { id, type: 'drawing', strokes, canvasWidth, fullCanvas: true, plate: { rows, strokes: digits.length, shown: answer, tail }, ...out };
+}
+
+/**
+ * The plate with `text` (two digits) written in place of its last two digits, at the bottom
+ * right; null restores them. The rest of the drawing is untouched. Null if it can't.
+ */
+export function withPlateTail(b: DrawingBlock, text: string | null): DrawingBlock | null {
+  const plate = b.plate;
+  if (!plate?.tail?.spots.length) return null;
+  const { start, spots, digits } = plate.tail;
+  const chars = [...(text ?? digits).padStart(spots.length, '0').slice(-spots.length)];
+  // The tail is the end of the plate's own strokes: everything after plate.strokes was drawn on it.
+  const written = spots.flatMap((spot, k) => digitStrokes(chars[k], spot));
+  const strokes = [...b.strokes.slice(0, start), ...written, ...b.strokes.slice(plate.strokes)];
+  const out = exportDrawing(strokes, b.canvasWidth, false);
+  if (!out) return null;
+  return { ...b, strokes, plate: { ...plate, strokes: start + written.length }, ...out };
+}
+
+const INPUT_KEY = 'fake-note:plate-input';
+/** Where the filter note's number is put in: tapping “Notes” on the list, or inside the note. */
+export type PlateInput = 'list' | 'note';
+export function getPlateInput(): PlateInput {
+  try {
+    return localStorage.getItem(INPUT_KEY) === 'note' ? 'note' : 'list';
+  } catch {
+    return 'list';
+  }
+}
+export function setPlateInput(where: PlateInput) {
+  try {
+    localStorage.setItem(INPUT_KEY, where);
+  } catch {
+    /* private mode: this session only */
+  }
 }
 
 /**

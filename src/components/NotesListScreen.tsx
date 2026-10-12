@@ -11,6 +11,7 @@ import { dateGroup, rowDate } from '../lib/date';
 import { matchesQuery, noteThumbnail, notePreview, noteTitle } from '../lib/note';
 import type { SwipeDir } from '../lib/magic';
 import { SUITS, cardClassifier, getMotionMode, listenForDigits, requestMotionPermission } from '../lib/motionInput';
+import { getPlateInput } from '../lib/plate';
 import { feedbackPreview, getP11FeedbackId, getP11NoteId, p11Answer, setP11Result } from '../lib/predict11';
 
 const SORT_LABELS: Record<SortBy, string> = { edited: 'Date Edited', created: 'Date Created', title: 'Title' };
@@ -71,7 +72,7 @@ export default function NotesListScreen({ folderId }: { folderId: string }) {
   const p11Start = () => {
     // Reads for the ll note and for filter notes alike (a filter note shows the reading too).
     const live = data.notes.filter((n) => n.deletedAt === null);
-    const hasPlate = live.some((n) => n.blocks.some((b) => b.type === 'plate' || (b.type === 'drawing' && !!b.plate)));
+    const hasPlate = getPlateInput() === 'list' && live.some((n) => n.blocks.some((b) => b.type === 'plate' || (b.type === 'drawing' && !!b.plate)));
     if (!hasPlate && !(p11Id && live.some((n) => n.id === p11Id))) return;
     void requestMotionPermission().then((ok) => {
       if (ok) p11Listen();
