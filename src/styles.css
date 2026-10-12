@@ -1428,16 +1428,11 @@ textarea {
 }
 
 
-/* Filter plate: rows of coloured digits in the note's own type, one digit per cell. */
+/* Filter plate: rows of handwritten coloured digits, drawn as one SVG the width of the note. */
 .plate {
   user-select: none;
   -webkit-user-select: none;
 }
-.plate-row {
-  display: grid;
-  grid-template-columns: repeat(24, 1fr);
-  font-variant-numeric: tabular-nums;
-  /* A little heavier than body text, so the dark digits read clearly through the filter. */
-  font-weight: 600;
-  text-align: center;
+.plate svg {
+  display: block;
 }

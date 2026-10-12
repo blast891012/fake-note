@@ -1,5 +1,5 @@
 /**
- * Filter plate: a page of the note filled with rows of coloured digits, like a memory-training
+ * Filter plate: a page of the note filled with rows of handwritten coloured digits, like a memory-training
  * number table. Seen through red cellophane only the blue digits stay dark (the others are full
  * red and vanish into the bright page), and the blue digits are the ones that lie inside one
  * big, tall number - so the filter shows that number, built out of the little digits.
