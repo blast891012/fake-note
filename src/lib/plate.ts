@@ -208,14 +208,24 @@ export function plateRows(text: string | null, aspect: number, rows = PLATE_ROWS
 
 /**
  * The plate before anything is read, to show around beforehand: the same kinds of colour in
- * the same amounts as a plate hiding a two-digit number (taken from one hiding 34, the closest to the average over 10–99), but
- * shuffled over the page, so it looks like the reveal will and no filter shows anything.
+ * the same amounts as a plate hiding a two-digit number (taken from one hiding 34, the closest
+ * to the average over 10–99), but shuffled over the page, so it looks like the reveal will and
+ * no filter shows anything. Every 0 vanishes under both filters, so a peek through either
+ * shows only scattered 1–9.
  */
 function neutralRows(aspect: number, rows: number): PlateCell[][] {
   const kinds: string[][] = [FOR_RED, FOR_BLUE, FOR_BOTH, FOR_NONE];
+  const NONE = 3;
   const reference = plateRows('34', aspect, rows);
   const kindOf = (color: string) => kinds.findIndex((k) => k.includes(color));
-  const pool = reference.flat().map((cell) => kindOf(cell.color));
+  const cells = reference.flat();
+  const pool = cells.map((cell) => kindOf(cell.color));
+  // The zeros take vanishing colours out of the pool; the other digits share what is left.
+  for (const cell of cells) {
+    if (cell.ch !== '0') continue;
+    const k = pool.indexOf(NONE);
+    if (k >= 0) pool.splice(k, 1);
+  }
   const rand = rng(4242);
   for (let i = pool.length - 1; i > 0; i--) {
     const j = Math.floor(rand() * (i + 1));
@@ -224,7 +234,7 @@ function neutralRows(aspect: number, rows: number): PlateCell[][] {
   let i = 0;
   return reference.map((row) =>
     row.map((cell) => {
-      const kind = kinds[pool[i++]];
+      const kind = kinds[cell.ch === '0' ? NONE : (pool[i++] ?? NONE)];
       return { ...cell, color: kind[Math.floor(rand() * kind.length)] };
     }),
   );
