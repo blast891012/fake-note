@@ -432,6 +432,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
 
   const mediaTap = async (i: number) => {
     if (Date.now() < noFocusUntil.current) return;
+    if (plateListening.current) return; // reading the filter note: a tap must not open the plate for drawing
     const b = blocks[i];
     if (b.type === 'drawing') {
       openDrawing(b);
@@ -919,6 +920,14 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
     const next = make(b);
     if (next) actions.setBlocks(note.id, bs.map((x, j) => (j === i ? next : x)), false);
   };
+  // What the bottom-right number shows now, so a repeat (a restart while it already says 00)
+  // doesn't redraw the plate: redrawing it is the slow part.
+  const plateTail = useRef<string | null>(null);
+  const showTail = (text: string | null) => {
+    if (plateTail.current === text) return;
+    plateTail.current = text;
+    changePlate((b) => withPlateTail(b, text));
+  };
   const plateTimers = useRef<number[]>([]);
   const clearPlateTimers = () => {
     plateTimers.current.forEach((t) => window.clearTimeout(t));
@@ -933,8 +942,8 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
   const finishPlate = (n: number) => {
     const text = String(n).padStart(2, '0');
     clearPlateTimers();
-    changePlate((b) => withPlateTail(b, text));
-    plateTimers.current.push(window.setTimeout(() => changePlate((b) => withPlateTail(b, null)), 1000));
+    showTail(text);
+    plateTimers.current.push(window.setTimeout(() => showTail(null), 1000));
     plateTimers.current.push(
       window.setTimeout(
         () => changePlate((b) => plateDrawing(text, b.plate!.rows, b.canvasWidth, b.strokes.slice(b.plate!.strokes), b.id)),
@@ -951,7 +960,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
     stopMotion.current?.();
     setMotionListening(true);
     plateListening.current = true;
-    changePlate((b) => withPlateTail(b, '00'));
+    showTail('00');
     let shownTens = false;
     stopMotion.current = listenForDigits(
       2,
@@ -967,7 +976,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
         setMotionStatus(st);
         if (st.digits.length === 1 && !shownTens) {
           shownTens = true;
-          changePlate((b) => withPlateTail(b, `${st.digits[0]}0`));
+          showTail(`${st.digits[0]}0`);
         }
       },
     );
@@ -982,7 +991,8 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
       startY = plateListening.current ? e.touches[0].clientY : null;
     };
     const move = (e: TouchEvent) => {
-      if (startY === null || Math.abs(e.touches[0].clientY - startY) < 30) return;
+      // A deliberate swipe, not the start of a scroll.
+      if (startY === null || Math.abs(e.touches[0].clientY - startY) < 80) return;
       startY = null;
       startPlateMotionRef.current(); // a swipe: forget what was read and listen again
     };
@@ -1508,8 +1518,9 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
         onContextMenu={(e) => e.preventDefault()}
       />
       {motionDebug && motionStatus && <MotionIndicator status={motionStatus} card={motionMode === 'card'} />}
-      {nav.motionInput && (
-        // While armed, a tap on the note starts motion input instead of editing.
+      {nav.motionInput && !(motionListening && plateListening.current) && (
+        // While armed, a tap on the note starts motion input instead of editing. Once a filter
+        // note is reading, it goes, so the note scrolls and a swipe can restart the reading.
         <div className="motion-tap" onClick={startMotion} />
       )}
       <div className="scroll editor-scroll" ref={scrollRef}>
