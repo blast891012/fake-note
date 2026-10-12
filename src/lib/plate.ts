@@ -242,22 +242,27 @@ const jitter = (a: number) => (Math.random() * 2 - 1) * a;
 
 /**
  * The plate as pen strokes, `width` wide with its top-left corner at (left, top). Written by
- * hand: every digit sits a little off its cell and varies a little in size, and now and then
- * one comes out clearly bigger or smaller, as when writing quickly. Varies on every call.
+ * hand and messily: rows wander, digits sit off their cells and vary a lot in size, as when
+ * writing quickly. Varies on every call.
  */
 export function plateStrokes(answer: string | null, width: number, rows: number, left = 0, top = 0): Stroke[] {
   const cellW = width / PLATE_COLS;
   const strokes: Stroke[] = [];
-  plateRows(answer, PLATE_LINE / cellW, rows).forEach((row, r) =>
+  plateRows(answer, PLATE_LINE / cellW, rows).forEach((row, r) => {
+    // Each row runs a little uphill or downhill and starts a little off, like a line written freehand.
+    const tilt = jitter(0.06);
+    const shift = jitter(cellW * 0.15);
     row.forEach((cell) => {
-      const size = Math.random() < 0.2 ? 1 + (Math.random() < 0.5 ? -1 : 1) * (0.2 + Math.random() * 0.12) : 1 + jitter(0.08);
-      const x = left + cell.x * cellW + jitter(cellW * 0.06);
-      const y = top + (r + 0.5) * PLATE_LINE + jitter(PLATE_LINE * 0.05) + (size - 1) * DIGIT * 0.3;
+      // Sizes all over the place: a third of the digits clearly bigger or smaller, the rest a bit.
+      const size = Math.random() < 0.35 ? 1 + (Math.random() < 0.5 ? -1 : 1) * (0.22 + Math.random() * 0.18) : 1 + jitter(0.14);
+      const cx = cell.x * cellW;
+      const x = left + cx + shift + jitter(cellW * 0.16);
+      const y = top + (r + 0.5) * PLATE_LINE + (cx - width / 2) * tilt + jitter(PLATE_LINE * 0.12) + (size - 1) * DIGIT * 0.3;
       for (const st of handwrittenNumber(cell.ch, x, y, (DIGIT * size) / 168)) {
         strokes.push({ ...st, color: cell.color, width: PEN });
       }
-    }),
-  );
+    });
+  });
   return strokes;
 }
 
