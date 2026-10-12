@@ -69,7 +69,10 @@ export default function NotesListScreen({ folderId }: { folderId: string }) {
     );
   };
   const p11Start = () => {
-    if (!p11Id || !data.notes.some((n) => n.id === p11Id && n.deletedAt === null)) return;
+    // Reads for the ll note and for filter notes alike (a filter note shows the reading too).
+    const live = data.notes.filter((n) => n.deletedAt === null);
+    const hasPlate = live.some((n) => n.blocks.some((b) => b.type === 'plate'));
+    if (!hasPlate && !(p11Id && live.some((n) => n.id === p11Id))) return;
     void requestMotionPermission().then((ok) => {
       if (ok) p11Listen();
     });

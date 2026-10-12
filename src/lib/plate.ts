@@ -9,6 +9,7 @@
 
 import type { Block } from '../types';
 import { getFlipResult } from './flipbook';
+import { getP11Result } from './predict11';
 import { uid } from './id';
 
 /**
@@ -47,12 +48,16 @@ function rng(seed: number) {
 }
 
 /**
- * The number to hide: the last secret input when it is a one- or two-digit number, else 2.
+ * The number to hide, read like the ll prediction (tap “Notes” on the list, two motion inputs):
+ * that reading when it is a number, else the last secret input kept for the flipbook, else 2.
  * With two digits the red filter shows the first and the blue filter the second.
  */
 export function plateAnswer(): string {
-  const r = getFlipResult();
-  return r && /^\d{1,2}$/.test(r) ? r : '2';
+  const isNumber = (r: string | null): r is string => !!r && /^\d{1,2}$/.test(r);
+  const read = getP11Result();
+  if (isNumber(read)) return read;
+  const kept = getFlipResult();
+  return isNumber(kept) ? kept : '2';
 }
 
 /** Seven-segment digits: segments a–g lit for each digit, in a SEG_W × SEG_H box. */
@@ -78,7 +83,7 @@ const LIT: Record<string, string> = {
  * coarse resolution. Points are in cell units (x across, row down); `aspect` is a cell's
  * height divided by its width, so the number keeps its shape on screen.
  */
-function mask(text: string, aspect: number): (x: number, row: number) => boolean {
+function mask(text: string, aspect: number, from = 0, to = 1): (x: number, row: number) => boolean {
   const unit = 10; // canvas pixels per cell width
   const W = PLATE_COLS * unit;
   const H = Math.round(PLATE_ROWS * unit * aspect);
@@ -90,11 +95,12 @@ function mask(text: string, aspect: number): (x: number, row: number) => boolean
   ctx.lineWidth = PEN_CELLS * unit;
   ctx.lineCap = 'square';
   const chars = [...text];
-  const slotW = W / chars.length;
+  // from / to: the part of the plate's width the number spans.
+  const slotW = (W * (to - from)) / chars.length;
   const sy = (H - ctx.lineWidth * 1.2) / SEG_H;
   const sx = (slotW - ctx.lineWidth * 1.2) / SEG_W;
   chars.forEach((ch, k) => {
-    const left = (k + 0.5) * slotW - (SEG_W * sx) / 2;
+    const left = W * from + (k + 0.5) * slotW - (SEG_W * sx) / 2;
     const top = (H - SEG_H * sy) / 2;
     for (const seg of LIT[ch] ?? '') {
       const [x0, y0, x1, y1] = SEGMENTS[seg];
@@ -158,14 +164,16 @@ const FOR_NONE = ['#ff40ff', '#f070ff', '#ff66ff', '#f55cff', '#ff80ff', '#ea80f
  *
  * One digit: red shows it. Inside it nearly every digit is blue (a run is broken only after
  * four); outside there are no blue digits.
- * Two digits: red shows the first, blue the second. Each is decided on its own the same way,
- * and a digit dark for both filters is green.
+ * Two digits: red shows the first (on the left), blue the second (on the right). Each is
+ * decided on its own the same way, and a digit dark for both filters is green.
  */
 export function plateRows(text: string, aspect: number): PlateCell[][] {
   const chars = [...text];
   const two = chars.length === 2;
-  const inRed = mask(two ? chars[0] : text, aspect);
-  const inBlue = two ? mask(chars[1], aspect) : () => false;
+  // Two digits sit left and right, overlapping only a little: where both are dark the digit
+  // must be green, and a long green column stands out to the naked eye.
+  const inRed = mask(two ? chars[0] : text, aspect, 0, two ? 0.68 : 1);
+  const inBlue = two ? mask(chars[1], aspect, 0.32, 1) : () => false;
   const colour = rng(97 + chars.reduce((h, c) => h * 31 + c.charCodeAt(0), 7));
   const pick = (a: string[]) => a[Math.floor(colour() * a.length)];
   return counting().map((numbers, r) => {
