@@ -253,8 +253,10 @@ export function plateStrokes(answer: string | null, width: number, rows: number,
     const tilt = jitter(0.06);
     const shift = jitter(cellW * 0.15);
     row.forEach((cell) => {
-      // Sizes all over the place: a third of the digits clearly bigger or smaller, the rest a bit.
-      const size = Math.random() < 0.35 ? 1 + (Math.random() < 0.5 ? -1 : 1) * (0.22 + Math.random() * 0.18) : 1 + jitter(0.14);
+      // Sizes all over the place, but never tiny: a quarter of the digits clearly bigger, a few
+      // a little smaller, the rest a bit either way (never below 85%, which no finger writes).
+      const roll = Math.random();
+      const size = roll < 0.25 ? 1.2 + Math.random() * 0.25 : roll < 0.4 ? 0.85 + Math.random() * 0.07 : 0.92 + Math.random() * 0.16;
       const cx = cell.x * cellW;
       const x = left + cx + shift + jitter(cellW * 0.16);
       const y = top + (r + 0.5) * PLATE_LINE + (cx - width / 2) * tilt + jitter(PLATE_LINE * 0.12) + (size - 1) * DIGIT * 0.3;
