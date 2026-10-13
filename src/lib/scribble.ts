@@ -62,12 +62,20 @@ interface Blob {
 function frame(width: number) {
   const k = width / 393;
   const r = 175 * k;
-  return { k, r, cx: width / 2, cy: r * 1.05 + 16 * k, height: r * 2.1 + 32 * k };
+  if (getScribbleLayout() === 'full') {
+    // Like the filter note: the whole width (text margins) and down to the toolbar.
+    const top = 18 * k;
+    const h = Math.max(380 * k, window.innerHeight - 250);
+    const x0 = 20 * k;
+    const x1 = width - 20 * k;
+    return { k, r, cx: width / 2, cy: top + h / 2, height: top + h + 16 * k, rect: { x0, x1, y0: top, y1: top + h }, sx: (x1 - x0) / (350 * k), sy: h / (r * 2.1) };
+  }
+  return { k, r, cx: width / 2, cy: r * 1.05 + 16 * k, height: r * 2.1 + 32 * k, rect: null, sx: 1, sy: 1 };
 }
 
 /** The blobs: dart-thrown inside a ragged face-sized oval, overlapping a little, with gaps. */
 function blobs(seed: number, width: number): Blob[] {
-  const { k, r, cx, cy, height } = frame(width);
+  const { k, r, cx, cy, height, rect } = frame(width);
   const rand = rng(seed);
   const kinds: Kind[] = ['loop', 'loop', 'hatch', 'cross', 'swirl', 'dabs', 'wave'];
   const out: Blob[] = [];
@@ -77,7 +85,11 @@ function blobs(seed: number, width: number): Blob[] {
     const y = rand() * height;
     const ang = Math.atan2(y - cy, x - cx);
     const edge = 1 + 0.06 * Math.sin(ang * 5 + 1) + 0.04 * Math.sin(ang * 9);
-    if (((x - cx) / r) ** 2 + ((y - cy) / (r * 1.05)) ** 2 > edge * edge) continue;
+    if (rect) {
+      // a rectangle with ragged edges
+      const m = 6 * k * (1 + Math.sin(x * 0.11 + y * 0.07) + Math.sin(y * 0.13));
+      if (x < rect.x0 + m || x > rect.x1 - m || y < rect.y0 + m || y > rect.y1 - m) continue;
+    } else if (((x - cx) / r) ** 2 + ((y - cy) / (r * 1.05)) ** 2 > edge * edge) continue;
     if (out.every((o) => (o.x - x) ** 2 + (o.y - y) ** 2 > ((o.s + s) * 0.6) ** 2)) {
       out.push({ x, y, s, a: rand() * Math.PI, kind: kinds[Math.floor(rand() * kinds.length)] });
     }
@@ -133,7 +145,9 @@ function blobStrokes(b: Blob, seed: number): number[][] {
 
 /** Point tests for the score, a band around it (kept free of noise) and the smiley. */
 function masks(score: string, width: number) {
-  const { k, cx, cy, height } = frame(width);
+  const { k, cx, cy, height, sx, sy } = frame(width);
+  // The smiley keeps a face's proportions: as big as the patch's narrower side allows.
+  const fs = Math.min(sx, sy);
   const W = Math.ceil(width);
   const H = Math.ceil(height);
   const make = (draw: (x: CanvasRenderingContext2D) => void) => {
@@ -148,12 +162,12 @@ function masks(score: string, width: number) {
   };
   const drawScore = (x: CanvasRenderingContext2D, pen: number) => {
     const chars = [...score];
-    const h = 330 * k;
+    const h = 330 * k * Math.min(sy, 1.5);
     const sk = h / 160;
     const w = 100 * sk;
     const gap = 8 * k;
     const total = chars.length * w + (chars.length - 1) * gap;
-    const scale = Math.min(1, (300 * k) / total);
+    const scale = Math.min(1, (300 * k * sx) / total);
     x.lineCap = 'round';
     x.lineJoin = 'round';
     chars.forEach((ch, i) => {
@@ -169,15 +183,18 @@ function masks(score: string, width: number) {
   const nearScore = make((x) => drawScore(x, 74 * k));
   const inSmile = make((x) => {
     x.beginPath();
-    x.ellipse(cx - 66 * k, cy - 60 * k, 34 * k, 50 * k, 0, 0, Math.PI * 2);
+    x.ellipse(cx - 66 * k * fs, cy - 60 * k * fs, 34 * k * fs, 50 * k * fs, 0, 0, Math.PI * 2);
     x.fill();
     x.beginPath();
-    x.ellipse(cx + 66 * k, cy - 60 * k, 34 * k, 50 * k, 0, 0, Math.PI * 2);
+    x.ellipse(cx + 66 * k * fs, cy - 60 * k * fs, 34 * k * fs, 50 * k * fs, 0, 0, Math.PI * 2);
     x.fill();
-    x.lineWidth = 50 * k;
+    x.lineWidth = 50 * k * Math.max(1, fs * 0.9);
     x.lineCap = 'round';
     x.beginPath();
-    x.arc(cx, cy - 20 * k, 118 * k, 0.2 * Math.PI, 0.8 * Math.PI);
+    x.save();
+    x.translate(cx, cy - 20 * k * fs);
+    x.arc(0, 0, 118 * k * fs, 0.2 * Math.PI, 0.8 * Math.PI);
+    x.restore();
     x.stroke();
   });
   return { inScore, nearScore, inSmile };
@@ -277,5 +294,15 @@ export function setScribbleWhen(v: ScribbleWhen) {
     localStorage.setItem(WHEN_KEY, v);
   } catch {
     /* private mode: this session only */
+  }
+}
+
+const LAYOUT_KEY = 'fake-note:scribble-layout';
+/** TRIAL: the patch as a face-sized oval, or filling the note like the filter note. */
+export function getScribbleLayout(): 'face' | 'full' {
+  try {
+    return localStorage.getItem(LAYOUT_KEY) === 'full' ? 'full' : 'face';
+  } catch {
+    return 'face';
   }
 }
