@@ -972,7 +972,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
       setMotionStatus,
     );
   };
-  // Opening the note again after a reveal starts from a fresh image 1.
+  // On opening: a new reading from the list is taken up; otherwise nothing changes.
   const scribbleOpened = useRef(false);
   useEffect(() => {
     if (scribbleOpened.current) return;
@@ -989,8 +989,11 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
       changeScribble(String(score), seed, false);
       return;
     }
+    // Without a new reading the note stays as it was left (the last score stays shown); a new
+    // reading starts over from a fresh image 1 and waits for the tap.
+    if (score === null) return;
     if (b.scribble.shown != null) changeScribble(null, seed);
-    if (score !== null) setScribblePending(score);
+    setScribblePending(score);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
