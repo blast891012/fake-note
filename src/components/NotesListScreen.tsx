@@ -70,10 +70,11 @@ export default function NotesListScreen({ folderId }: { folderId: string }) {
     );
   };
   const p11Start = () => {
-    // Reads for the ll note and for filter notes alike (a filter note shows the reading too).
+    // Reads for the ll note, filter notes and scribble notes alike.
     const live = data.notes.filter((n) => n.deletedAt === null);
     const hasPlate = getPlateInput() === 'list' && live.some((n) => n.blocks.some((b) => b.type === 'plate' || (b.type === 'drawing' && !!b.plate)));
-    if (!hasPlate && !(p11Id && live.some((n) => n.id === p11Id))) return;
+    const hasScribble = live.some((n) => n.blocks.some((b) => b.type === 'drawing' && !!b.scribble));
+    if (!hasPlate && !hasScribble && !(p11Id && live.some((n) => n.id === p11Id))) return;
     void requestMotionPermission().then((ok) => {
       if (ok) p11Listen();
     });

@@ -1436,3 +1436,22 @@ textarea {
 .plate svg {
   display: block;
 }
+
+/* Scribble note: the old image laid over the new one, fading out. */
+.block.media.drawing {
+  position: relative;
+}
+.block.media img.scribble-fade {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  animation: scribble-fade 1s linear forwards;
+}
+@keyframes scribble-fade {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}

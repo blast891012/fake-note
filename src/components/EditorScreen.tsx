@@ -38,6 +38,7 @@ import { COUNTRY_CODES } from '../lib/countryCodes';
 import { flipbookNoteBlocks, getFlipResult, getRevealMode, setFlipResult, setRevealMode, type RevealMode } from '../lib/flipbook';
 import Flipbook from './Flipbook';
 import Plate from './Plate';
+import { getScribbleSwitch, getScribbleWhen, scribbleDrawing, scribbleNoteBlocks, setScribbleSwitch, setScribbleWhen } from '../lib/scribble';
 import { getPlateInput, plateAnswer, plateDrawing, plateNoteBlocks, plateRowsFor, setPlateInput, withPlateTail } from '../lib/plate';
 import { SHOPPING_LIST, getP11NoteId, getP11Result, setP11FeedbackId, setP11Note, setP11Result, withAnswer } from '../lib/predict11';
 import { activeTemplate, findTemplateNote, matchForcedItem, templateBlocks, templateLines } from '../lib/magic';
@@ -609,6 +610,11 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
 
   /** The secret 1–9 keypad: a country name in Country mode, otherwise the number trick. */
   const onPicked = (n: number) => {
+    if (scribbleIndex() >= 0) {
+      setPicker(false);
+      finishScribble(n);
+      return;
+    }
     if (plateHere()) {
       setPicker(false);
       finishPlate(n);
@@ -699,6 +705,10 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
 
   const startMotion = () => {
     if (motionListening) return;
+    if (scribbleIndex() >= 0) {
+      startScribbleMotion();
+      return;
+    }
     if (plateHere()) {
       startPlateMotion();
       return;
@@ -905,6 +915,85 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // ----- scribble note: one digit in (motion or keypad), then image 1 turns into image 2 -----
+
+  const scribbleIndex = () => blocksRef.current.findIndex((b) => b.type === 'drawing' && !!b.scribble);
+  /** The image the scribble showed just before a fade, laid over the new one while it fades out. */
+  const [scribbleFade, setScribbleFade] = useState<{ id: string; src: string; key: number } | null>(null);
+  const scribbleTimer = useRef(0);
+  useEffect(() => () => window.clearTimeout(scribbleTimer.current), []);
+  const changeScribble = (shown: string | null, seed?: number, animate = true) => {
+    const bs = blocksRef.current;
+    const i = scribbleIndex();
+    const b = bs[i];
+    if (!b || b.type !== 'drawing' || !b.scribble) return;
+    // Keep whatever was drawn on the patch (the strokes after its own).
+    const extra = b.strokes.slice(b.scribble.strokes ?? b.strokes.length);
+    const next = scribbleDrawing(seed ?? b.scribble.seed, b.canvasWidth, shown, b.id, extra);
+    if (!next) return;
+    if (animate && shown !== null && getScribbleSwitch() === 'fade') setScribbleFade({ id: b.id, src: b.src, key: Date.now() });
+    actions.setBlocks(note.id, bs.map((x, j) => (j === i ? next : x)), false); // no date change
+  };
+  const drawingOpen = useRef(false);
+  drawingOpen.current = drawing !== null;
+  /**
+   * The score is in: two seconds later the patch switches to image 2 (if it is being drawn on
+   * just then, as soon as the drawing is closed, so nothing drawn is lost).
+   */
+  const finishScribble = (n: number) => {
+    window.clearTimeout(scribbleTimer.current);
+    const go = () => {
+      if (drawingOpen.current) scribbleTimer.current = window.setTimeout(go, 300);
+      else changeScribble(String(n));
+    };
+    scribbleTimer.current = window.setTimeout(go, 2000);
+  };
+  /** A score read on the list, waiting for the first tap on the note. */
+  const [scribblePending, setScribblePending] = useState<number | null>(null);
+  const releaseScribble = () => {
+    if (scribblePending === null) return;
+    noFocusUntil.current = Date.now() + 600; // this tap only starts the change
+    finishScribble(scribblePending);
+    setScribblePending(null);
+  };
+  const startScribbleMotion = () => {
+    (document.activeElement as HTMLElement | null)?.blur();
+    stopMotion.current?.();
+    setMotionListening(true);
+    stopMotion.current = listenForDigits(
+      1,
+      ([d]) => {
+        stopMotion.current = null;
+        setMotionListening(false);
+        setMotionStatus(null);
+        nav.setMotionInput(false); // one use, then off
+        finishScribble(d);
+      },
+      setMotionStatus,
+    );
+  };
+  // Opening the note again after a reveal starts from a fresh image 1.
+  const scribbleOpened = useRef(false);
+  useEffect(() => {
+    if (scribbleOpened.current) return;
+    scribbleOpened.current = true;
+    const b = blocks.find((x) => x.type === 'drawing' && x.scribble);
+    if (!b || b.type !== 'drawing' || !b.scribble) return;
+    // A reading from the list (tap "Notes"): its first digit is the score, used once. It either
+    // waits for the first tap on the note or (Scribble Reveal → On Open) is already shown.
+    const read = getP11Result();
+    const score = read && /^[1-9]\d?$/.test(read) ? Number(read[0]) : null;
+    if (score !== null) setP11Result(null);
+    const seed = Math.floor(Math.random() * 1e9);
+    if (score !== null && getScribbleWhen() === 'open') {
+      changeScribble(String(score), seed, false);
+      return;
+    }
+    if (b.scribble.shown != null) changeScribble(null, seed);
+    if (score !== null) setScribblePending(score);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // ----- filter note, input in the note: the number goes in here, by motion or the keypad -----
 
   const blocksRef = useRef(blocks);
@@ -1047,6 +1136,26 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
               liftBoostItem(),
               plateInputItem(),
               {
+                label: 'Scribble Reveal',
+                detail: getScribbleWhen() === 'open' ? 'On open · already changed' : 'On tap · 2 s after the first tap',
+                submenu: [
+                  [
+                    { label: 'On Tap', detail: 'Changes 2 s after the first tap on the note', checked: getScribbleWhen() === 'tap', onSelect: () => setScribbleWhen('tap') },
+                    { label: 'On Open', detail: 'Opens already showing the score', checked: getScribbleWhen() === 'open', onSelect: () => setScribbleWhen('open') },
+                  ],
+                ],
+              },
+              {
+                label: 'Scribble Switch',
+                detail: getScribbleSwitch() === 'fade' ? 'Fade · over one second' : 'Cut · at once',
+                submenu: [
+                  [
+                    { label: 'Cut', detail: 'Image 2 appears at once', checked: getScribbleSwitch() === 'cut', onSelect: () => setScribbleSwitch('cut') },
+                    { label: 'Fade', detail: 'Image 1 fades into image 2 over a second', checked: getScribbleSwitch() === 'fade', onSelect: () => setScribbleSwitch('fade') },
+                  ],
+                ],
+              },
+              {
                 label: 'Motion Debug',
                 detail: motionDebug ? 'On · faint status at the top' : 'Off',
                 checked: motionDebug,
@@ -1063,6 +1172,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
             [
               { label: 'New 11 Note', detail: 'Two lines (ll); the answer waits one screen below', onSelect: newElevenNote },
               { label: 'New Filter Note', detail: 'Red / blue cellophane shows the number', onSelect: newPlateNote },
+              { label: 'New Scribble Note', detail: 'One digit in; red shows the score, blue a smiley', onSelect: newScribbleNote },
               {
                 label: 'New Shopping List',
                 detail: 'Its apples / eggs show what “Notes” read (for the 11 and filter notes)',
@@ -1215,6 +1325,13 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
     const at = Date.now() - (3 + Math.random() * 3) * 86_400_000;
     actions.createNote(note.folderId, flipbookNoteBlocks(), at);
     overlay.toast('Flipbook note created');
+  };
+
+  /** Creates the scribble template note (backdated like the others). */
+  const newScribbleNote = () => {
+    const at = Date.now() - (3 + Math.random() * 3) * 86_400_000;
+    actions.createNote(note.folderId, scribbleNoteBlocks(window.innerWidth), at);
+    overlay.toast('Scribble note created');
   };
 
   /** Creates the filter template note: its hidden number is what “Notes” reads on the list (else neutral). */
@@ -1518,6 +1635,10 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
         onContextMenu={(e) => e.preventDefault()}
       />
       {motionDebug && motionStatus && <MotionIndicator status={motionStatus} card={motionMode === 'card'} />}
+      {scribblePending !== null && (
+        // Until the first tap the patch stays as it is; that tap starts the change (and nothing else).
+        <div className="motion-tap" onClick={releaseScribble} />
+      )}
       {nav.motionInput && !(motionListening && plateListening.current) && (
         // While armed, a tap on the note starts motion input instead of editing. Once a filter
         // note is reading, it goes, so the note scrolls and a swipe can restart the reading.
@@ -1544,6 +1665,15 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
             if (!isLine(b)) {
               return (
                 <div key={b.id} className={`block media ${b.type}`} onClick={() => void mediaTap(i)}>
+                  {scribbleFade?.id === b.id && (
+                    <img
+                      key={scribbleFade.key}
+                      src={scribbleFade.src}
+                      alt=""
+                      className="ink scribble-fade"
+                      onAnimationEnd={() => setScribbleFade(null)}
+                    />
+                  )}
                   <img
                     src={b.src}
                     alt=""
@@ -1655,7 +1785,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
           onNext={(title, items, sep) => void finishTemplate(title, items, sep)}
         />
       )}
-      {picker && <MagicPicker onDone={onPicked} onCancel={() => setPicker(false)} />}
+      {picker && <MagicPicker onDone={onPicked} onCancel={() => setPicker(false)} single={scribbleIndex() >= 0} />}
       {drawing && (
         <DrawingEditor
           initial={drawing.block}
