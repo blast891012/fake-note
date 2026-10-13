@@ -11,14 +11,24 @@ import type { Block, DrawingBlock, Stroke } from '../types';
 import { exportDrawing } from './drawing';
 import { uid } from './id';
 
+/** TRIAL flags (localStorage fake-note:scribble-trial): d = decoy strokes, b = break the score up, v = violet blues. */
+const TRIAL = (() => {
+  try {
+    return localStorage.getItem('fake-note:scribble-trial') ?? '';
+  } catch {
+    return '';
+  }
+})();
 /** Dark under red only: the score. */
-const SCORE = ['#2979ff', '#00b0ff', '#40c4ff', '#2962ff', '#00e5ff'];
+const SCORE = TRIAL.includes('v') ? ['#304ffe', '#3d5afe', '#2962ff', '#3c1fff', '#4a3aff'] : ['#2979ff', '#00b0ff', '#40c4ff', '#2962ff', '#00e5ff'];
 /** Dark under blue only: the smiley. */
 const SMILE = ['#ff1744', '#ff6d00', '#ffd600', '#ff3d00', '#ffab00'];
 /** Dark under both: where the score and the smiley meet. */
 const BOTH = ['#00c853', '#00a040', '#212121', '#2e7d32'];
 /** Vanishes under both. */
-const NONE = ['#ff40ff', '#ff80ff', '#ea80fc', '#ff66ff', '#f48fff', '#e040fb'];
+const NONE = TRIAL.includes('v')
+  ? ['#ff40ff', '#ff80ff', '#ea80fc', '#ff66ff', '#f48fff', '#e040fb', '#f3b6ff', '#e8a6ff', '#f0b3ff']
+  : ['#ff40ff', '#ff80ff', '#ea80fc', '#ff66ff', '#f48fff', '#e040fb'];
 /** Background blobs that still take a score / smiley colour, so colour is spread over the whole patch. */
 const NOISE = 0.12;
 /** In image 1, the share of blue-filter-dark colours left in (the rest become harmless ones). */
@@ -179,7 +189,7 @@ function masks(score: string, width: number) {
       x.restore();
     });
   };
-  const inScore = make((x) => drawScore(x, 40 * k));
+  const inScore = make((x) => drawScore(x, (TRIAL.includes('b') ? 52 : 40) * k));
   const nearScore = make((x) => drawScore(x, 74 * k));
   const inSmile = make((x) => {
     x.beginPath();
@@ -197,12 +207,29 @@ function masks(score: string, width: number) {
     x.restore();
     x.stroke();
   });
-  return { inScore, nearScore, inSmile };
+  // decoy strokes: short random lines, coloured like the score where they are clear of it
+  const drand = rng(score.charCodeAt(0) * 977 + width);
+  const inDecoy = make((x) => {
+    if (!TRIAL.includes('d')) return;
+    x.lineWidth = 34 * k;
+    x.lineCap = 'round';
+    for (let i = 0; i < 9; i++) {
+      const x0 = drand() * width;
+      const y0 = drand() * height;
+      const a = drand() * Math.PI;
+      const l = (60 + drand() * 70) * k;
+      x.beginPath();
+      x.moveTo(x0, y0);
+      x.quadraticCurveTo(x0 + Math.cos(a + 0.6) * l * 0.6, y0 + Math.sin(a + 0.6) * l * 0.6, x0 + Math.cos(a) * l, y0 + Math.sin(a) * l);
+      x.stroke();
+    }
+  });
+  return { inScore, nearScore, inSmile, inDecoy };
 }
 
 /** Colours of image 2 for `score`, one per blob. */
 function revealColours(bs: Blob[], score: string, width: number, seed: number): string[] {
-  const { inScore, nearScore, inSmile } = masks(score, width);
+  const { inScore, nearScore, inSmile, inDecoy } = masks(score, width);
   const rand = rng(seed + 101);
   const pick = (a: string[]) => a[Math.floor(rand() * a.length)];
   const hit = (m: (x: number, y: number) => boolean, b: Blob) => {
@@ -213,6 +240,8 @@ function revealColours(bs: Blob[], score: string, width: number, seed: number): 
   return bs.map((b) => {
     const s = hit(inScore, b);
     const m = hit(inSmile, b);
+    if (s && !m && TRIAL.includes('b') && rand() < 0.28) return pick(NONE);
+    if (!s && !m && !hit(nearScore, b) && hit(inDecoy, b)) return pick(SCORE);
     if (!s && !m && !hit(nearScore, b)) {
       const z = rand();
       if (z < NOISE * 0.45) return pick(SCORE);
