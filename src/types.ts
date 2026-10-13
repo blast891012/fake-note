@@ -47,7 +47,8 @@ export interface DrawingBlock {
    * last time (null: neutral colours).
    */
   /** A scribble note's patch (see lib/scribble): which seed, and the score shown (null: image 1). */
-  scribble?: { seed: number; shown: string | null };
+  /** `strokes`: how many of the strokes are the patch's own (the rest were drawn on it). */
+  scribble?: { seed: number; shown: string | null; strokes?: number };
   plate?: {
     rows: number;
     strokes: number;

@@ -927,15 +927,34 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
     const i = scribbleIndex();
     const b = bs[i];
     if (!b || b.type !== 'drawing' || !b.scribble) return;
-    const next = scribbleDrawing(seed ?? b.scribble.seed, b.canvasWidth, shown, b.id);
+    // Keep whatever was drawn on the patch (the strokes after its own).
+    const extra = b.strokes.slice(b.scribble.strokes ?? b.strokes.length);
+    const next = scribbleDrawing(seed ?? b.scribble.seed, b.canvasWidth, shown, b.id, extra);
     if (!next) return;
     if (shown !== null && getScribbleSwitch() === 'fade') setScribbleFade({ id: b.id, src: b.src, key: Date.now() });
     actions.setBlocks(note.id, bs.map((x, j) => (j === i ? next : x)), false); // no date change
   };
-  /** The score is in: two seconds later the patch switches to image 2. */
+  const drawingOpen = useRef(false);
+  drawingOpen.current = drawing !== null;
+  /**
+   * The score is in: two seconds later the patch switches to image 2 (if it is being drawn on
+   * just then, as soon as the drawing is closed, so nothing drawn is lost).
+   */
   const finishScribble = (n: number) => {
     window.clearTimeout(scribbleTimer.current);
-    scribbleTimer.current = window.setTimeout(() => changeScribble(String(n)), 2000);
+    const go = () => {
+      if (drawingOpen.current) scribbleTimer.current = window.setTimeout(go, 300);
+      else changeScribble(String(n));
+    };
+    scribbleTimer.current = window.setTimeout(go, 2000);
+  };
+  /** A score read on the list, waiting for the first tap on the note. */
+  const [scribblePending, setScribblePending] = useState<number | null>(null);
+  const releaseScribble = () => {
+    if (scribblePending === null) return;
+    noFocusUntil.current = Date.now() + 600; // this tap only starts the change
+    finishScribble(scribblePending);
+    setScribblePending(null);
   };
   const startScribbleMotion = () => {
     (document.activeElement as HTMLElement | null)?.blur();
@@ -959,7 +978,15 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
     if (scribbleOpened.current) return;
     scribbleOpened.current = true;
     const b = blocks.find((x) => x.type === 'drawing' && x.scribble);
-    if (b && b.type === 'drawing' && b.scribble?.shown != null) changeScribble(null, Math.floor(Math.random() * 1e9));
+    if (!b || b.type !== 'drawing' || !b.scribble) return;
+    if (b.scribble.shown != null) changeScribble(null, Math.floor(Math.random() * 1e9));
+    // A reading from the list (tap "Notes"): its first digit is the score. It is used once, and
+    // waits for the first tap on the note.
+    const read = getP11Result();
+    if (read && /^[1-9]\d?$/.test(read)) {
+      setP11Result(null);
+      setScribblePending(Number(read[0]));
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -1594,6 +1621,10 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
         onContextMenu={(e) => e.preventDefault()}
       />
       {motionDebug && motionStatus && <MotionIndicator status={motionStatus} card={motionMode === 'card'} />}
+      {scribblePending !== null && (
+        // Until the first tap the patch stays as it is; that tap starts the change (and nothing else).
+        <div className="motion-tap" onClick={releaseScribble} />
+      )}
       {nav.motionInput && !(motionListening && plateListening.current) && (
         // While armed, a tap on the note starts motion input instead of editing. Once a filter
         // note is reading, it goes, so the note scrolls and a swipe can restart the reading.

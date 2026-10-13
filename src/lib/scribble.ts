@@ -218,14 +218,11 @@ function plainColours(reveal: string[], seed: number): string[] {
   return out.map((c) => ((SMILE.includes(c) || BOTH.includes(c)) && rand() > KEEP_DARK ? safe[Math.floor(rand() * safe.length)] : c));
 }
 
-export interface ScribbleState {
-  seed: number;
-  /** The score image 2 shows, or null while image 1 is shown. */
-  shown: string | null;
-}
-
-/** The scribble drawing: image 1 (shown null) or image 2 for `shown`. */
-export function scribbleDrawing(seed: number, width: number, shown: string | null, id = uid()): DrawingBlock | null {
+/**
+ * The scribble drawing: image 1 (shown null) or image 2 for `shown`, then `extra` (whatever was
+ * drawn on it, kept through switches).
+ */
+export function scribbleDrawing(seed: number, width: number, shown: string | null, id = uid(), extra: Stroke[] = []): DrawingBlock | null {
   const bs = blobs(seed, width);
   // Image 1 takes its colour mix from a typical reveal (a 7) whatever is put in later.
   const reveal = revealColours(bs, shown ?? '7', width, seed);
@@ -234,9 +231,11 @@ export function scribbleDrawing(seed: number, width: number, shown: string | nul
   bs.forEach((b, i) => {
     for (const points of blobStrokes(b, seed * 31 + i)) strokes.push({ tool: 'pen', color: colours[i], width: b.s * 0.34, points });
   });
+  const count = strokes.length;
+  strokes.push(...extra);
   const out = exportDrawing(strokes, width, false);
   if (!out) return null;
-  return { id, type: 'drawing', strokes, canvasWidth: width, fullCanvas: true, scribble: { seed, shown }, ...out };
+  return { id, type: 'drawing', strokes, canvasWidth: width, fullCanvas: true, scribble: { seed, shown, strokes: count }, ...out };
 }
 
 /** The template: a title and the scribble patch. */
