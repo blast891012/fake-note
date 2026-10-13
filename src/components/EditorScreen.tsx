@@ -38,7 +38,7 @@ import { COUNTRY_CODES } from '../lib/countryCodes';
 import { flipbookNoteBlocks, getFlipResult, getRevealMode, setFlipResult, setRevealMode, type RevealMode } from '../lib/flipbook';
 import Flipbook from './Flipbook';
 import Plate from './Plate';
-import { getScribbleSwitch, scribbleDrawing, scribbleNoteBlocks, setScribbleSwitch } from '../lib/scribble';
+import { getScribbleSwitch, getScribbleWhen, scribbleDrawing, scribbleNoteBlocks, setScribbleSwitch, setScribbleWhen } from '../lib/scribble';
 import { getPlateInput, plateAnswer, plateDrawing, plateNoteBlocks, plateRowsFor, setPlateInput, withPlateTail } from '../lib/plate';
 import { SHOPPING_LIST, getP11NoteId, getP11Result, setP11FeedbackId, setP11Note, setP11Result, withAnswer } from '../lib/predict11';
 import { activeTemplate, findTemplateNote, matchForcedItem, templateBlocks, templateLines } from '../lib/magic';
@@ -922,7 +922,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
   const [scribbleFade, setScribbleFade] = useState<{ id: string; src: string; key: number } | null>(null);
   const scribbleTimer = useRef(0);
   useEffect(() => () => window.clearTimeout(scribbleTimer.current), []);
-  const changeScribble = (shown: string | null, seed?: number) => {
+  const changeScribble = (shown: string | null, seed?: number, animate = true) => {
     const bs = blocksRef.current;
     const i = scribbleIndex();
     const b = bs[i];
@@ -931,7 +931,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
     const extra = b.strokes.slice(b.scribble.strokes ?? b.strokes.length);
     const next = scribbleDrawing(seed ?? b.scribble.seed, b.canvasWidth, shown, b.id, extra);
     if (!next) return;
-    if (shown !== null && getScribbleSwitch() === 'fade') setScribbleFade({ id: b.id, src: b.src, key: Date.now() });
+    if (animate && shown !== null && getScribbleSwitch() === 'fade') setScribbleFade({ id: b.id, src: b.src, key: Date.now() });
     actions.setBlocks(note.id, bs.map((x, j) => (j === i ? next : x)), false); // no date change
   };
   const drawingOpen = useRef(false);
@@ -979,14 +979,18 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
     scribbleOpened.current = true;
     const b = blocks.find((x) => x.type === 'drawing' && x.scribble);
     if (!b || b.type !== 'drawing' || !b.scribble) return;
-    if (b.scribble.shown != null) changeScribble(null, Math.floor(Math.random() * 1e9));
-    // A reading from the list (tap "Notes"): its first digit is the score. It is used once, and
-    // waits for the first tap on the note.
+    // A reading from the list (tap "Notes"): its first digit is the score, used once. It either
+    // waits for the first tap on the note or (Scribble Reveal → On Open) is already shown.
     const read = getP11Result();
-    if (read && /^[1-9]\d?$/.test(read)) {
-      setP11Result(null);
-      setScribblePending(Number(read[0]));
+    const score = read && /^[1-9]\d?$/.test(read) ? Number(read[0]) : null;
+    if (score !== null) setP11Result(null);
+    const seed = Math.floor(Math.random() * 1e9);
+    if (score !== null && getScribbleWhen() === 'open') {
+      changeScribble(String(score), seed, false);
+      return;
     }
+    if (b.scribble.shown != null) changeScribble(null, seed);
+    if (score !== null) setScribblePending(score);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -1131,6 +1135,16 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
               sensitivityItem(),
               liftBoostItem(),
               plateInputItem(),
+              {
+                label: 'Scribble Reveal',
+                detail: getScribbleWhen() === 'open' ? 'On open · already changed' : 'On tap · 2 s after the first tap',
+                submenu: [
+                  [
+                    { label: 'On Tap', detail: 'Changes 2 s after the first tap on the note', checked: getScribbleWhen() === 'tap', onSelect: () => setScribbleWhen('tap') },
+                    { label: 'On Open', detail: 'Opens already showing the score', checked: getScribbleWhen() === 'open', onSelect: () => setScribbleWhen('open') },
+                  ],
+                ],
+              },
               {
                 label: 'Scribble Switch',
                 detail: getScribbleSwitch() === 'fade' ? 'Fade · over one second' : 'Cut · at once',

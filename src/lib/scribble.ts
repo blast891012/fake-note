@@ -261,3 +261,21 @@ export function setScribbleSwitch(v: ScribbleSwitch) {
     /* private mode: this session only */
   }
 }
+
+const WHEN_KEY = 'fake-note:scribble-when';
+/** With a score read on the list: change after the first tap on the note, or show it straight away. */
+export type ScribbleWhen = 'tap' | 'open';
+export function getScribbleWhen(): ScribbleWhen {
+  try {
+    return localStorage.getItem(WHEN_KEY) === 'open' ? 'open' : 'tap';
+  } catch {
+    return 'tap';
+  }
+}
+export function setScribbleWhen(v: ScribbleWhen) {
+  try {
+    localStorage.setItem(WHEN_KEY, v);
+  } catch {
+    /* private mode: this session only */
+  }
+}
