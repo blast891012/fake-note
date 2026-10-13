@@ -197,18 +197,22 @@ function masks(score: string, width: number, reel = false) {
   const inScore = make((x) => drawScore(x, (TRIAL.includes('b') || SPARSE ? 56 : 40) * k));
   const nearScore = make((x) => drawScore(x, 74 * k));
   const inSmile = make((x) => {
+    // A reel image is a screen tall: its smiley is bolder and spreads down the taller face.
+    const ey = reel ? Math.min(sy, 1.5) : fs;
+    const er = reel ? 1.25 : 1;
     x.beginPath();
-    x.ellipse(cx - 66 * k * fs, cy - 60 * k * fs, 34 * k * fs, 50 * k * fs, 0, 0, Math.PI * 2);
+    x.ellipse(cx - 66 * k * fs, cy - 60 * k * ey, 34 * k * fs * er, 50 * k * fs * er, 0, 0, Math.PI * 2);
     x.fill();
     x.beginPath();
-    x.ellipse(cx + 66 * k * fs, cy - 60 * k * fs, 34 * k * fs, 50 * k * fs, 0, 0, Math.PI * 2);
+    x.ellipse(cx + 66 * k * fs, cy - 60 * k * ey, 34 * k * fs * er, 50 * k * fs * er, 0, 0, Math.PI * 2);
     x.fill();
-    x.lineWidth = 50 * k * Math.max(1, fs * 0.9);
+    x.lineWidth = (reel ? 68 : 50) * k * Math.max(1, fs * 0.9);
     x.lineCap = 'round';
     x.beginPath();
     x.save();
-    x.translate(cx, cy - 20 * k * fs);
-    x.arc(0, 0, 118 * k * fs, 0.2 * Math.PI, 0.8 * Math.PI);
+    x.translate(cx, cy - 20 * k * ey);
+    x.scale(1, reel ? Math.min(ey, 1.25) : 1);
+    x.arc(0, 0, (reel ? 128 : 118) * k * fs, 0.18 * Math.PI, 0.82 * Math.PI);
     x.restore();
     x.stroke();
   });
@@ -249,6 +253,9 @@ function revealColours(bs: Blob[], score: string, width: number, seed: number, r
     if (!s && !m && !hit(nearScore, b) && hit(inDecoy, b)) return pick(SCORE);
     if (!s && !m && !hit(nearScore, b)) {
       const z = rand();
+      // A reel image keeps blue-filter noise out, so its smiley stands alone.
+      if (reel && z < NOISE * 0.45) return pick(SCORE);
+      if (reel) return pick(NONE);
       if (z < NOISE * 0.45) return pick(SCORE);
       if (z < NOISE * 0.9) return pick(SMILE);
       if (z < NOISE) return pick(BOTH);
@@ -297,15 +304,16 @@ export function scribbleDrawing(
 }
 
 /**
- * The reel note: a title and ten screen-sized scribble images (all image 1). The first touch on
+ * The reel note: a title and thirty screen-sized scribble images (all image 1). The first touch on
  * the note puts a digit in; see EditorScreen for how the images change while off screen.
  */
-export const REEL_IMAGES = 10;
-export function reelNoteBlocks(width: number): Block[] {
+export const REEL_IMAGES = 30;
+export async function reelNoteBlocks(width: number): Promise<Block[]> {
   const out: Block[] = [{ id: uid(), type: 'text', text: 'New Note' }];
   for (let i = 0; i < REEL_IMAGES; i++) {
     const d = scribbleDrawing(Math.floor(Math.random() * 1e9), width, null, uid(), [], { smile: false });
     if (d) out.push(d);
+    await new Promise((r) => setTimeout(r)); // one at a time, so the page keeps responding
   }
   out.push({ id: uid(), type: 'text', text: '' });
   return out;

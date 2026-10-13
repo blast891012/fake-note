@@ -1456,7 +1456,10 @@ textarea {
   }
 }
 
-/* Reel note: blank space between the images, like pictures pasted a few lines apart. */
+/*
+ * Reel note: blank space between the images, like pictures pasted a few lines apart. Wide enough
+ * that resting on one image keeps its neighbours' scribbles off screen, so they can change.
+ */
 .block.media.drawing.reel + .block.media.drawing.reel {
-  margin-top: 56px;
+  margin-top: 150px;
 }
