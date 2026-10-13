@@ -1801,7 +1801,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
             }
             if (!isLine(b)) {
               return (
-                <div key={b.id} className={`block media ${b.type}`} onClick={() => void mediaTap(i)}>
+                <div key={b.id} className={`block media ${b.type}${b.type === 'drawing' && b.scribble?.reel ? ' reel' : ''}`} onClick={() => void mediaTap(i)}>
                   {scribbleFade?.id === b.id && (
                     <img
                       key={scribbleFade.key}
