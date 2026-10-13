@@ -73,13 +73,14 @@ interface Blob {
 }
 
 /** The drawing's size and the face-sized patch inside it, for a canvas `width` wide. */
-function frame(width: number) {
+function frame(width: number, reel = false) {
   const k = width / 393;
   const r = 175 * k;
-  if (getScribbleLayout() === 'full') {
-    // Like the filter note: the whole width (text margins) and down to the toolbar.
+  if (reel || getScribbleLayout() === 'full') {
+    // Like the filter note: the whole width (text margins) and down to the toolbar. A reel image
+    // is about one screen tall, so one sits in the middle of the screen at a time.
     const top = 18 * k;
-    const h = Math.max(380 * k, window.innerHeight - 250);
+    const h = Math.max(380 * k, window.innerHeight - (reel ? 190 : 250));
     const x0 = 20 * k;
     const x1 = width - 20 * k;
     return { k, r, cx: width / 2, cy: top + h / 2, height: top + h + 16 * k, rect: { x0, x1, y0: top, y1: top + h }, sx: (x1 - x0) / (350 * k), sy: h / (r * 2.1) };
@@ -88,8 +89,8 @@ function frame(width: number) {
 }
 
 /** The blobs: dart-thrown inside a ragged face-sized oval, overlapping a little, with gaps. */
-function blobs(seed: number, width: number): Blob[] {
-  const { k, r, cx, cy, height, rect } = frame(width);
+function blobs(seed: number, width: number, reel = false): Blob[] {
+  const { k, r, cx, cy, height, rect } = frame(width, reel);
   const rand = rng(seed);
   const kinds: Kind[] = ['loop', 'loop', 'hatch', 'cross', 'swirl', 'dabs', 'wave'];
   const out: Blob[] = [];
@@ -158,8 +159,8 @@ function blobStrokes(b: Blob, seed: number): number[][] {
 }
 
 /** Point tests for the score, a band around it (kept free of noise) and the smiley. */
-function masks(score: string, width: number) {
-  const { k, cx, cy, height, sx, sy } = frame(width);
+function masks(score: string, width: number, reel = false) {
+  const { k, cx, cy, height, sx, sy } = frame(width, reel);
   // The smiley keeps a face's proportions: as big as the patch's narrower side allows.
   const fs = Math.min(sx, sy);
   const W = Math.ceil(width);
@@ -231,9 +232,9 @@ function masks(score: string, width: number) {
   return { inScore, nearScore, inSmile, inDecoy };
 }
 
-/** Colours of image 2 for `score`, one per blob. */
-function revealColours(bs: Blob[], score: string, width: number, seed: number): string[] {
-  const { inScore, nearScore, inSmile, inDecoy } = masks(score, width);
+/** Colours of image 2 for `score`, one per blob (without `smile`: the score alone, nothing under blue). */
+function revealColours(bs: Blob[], score: string, width: number, seed: number, reel = false, smile = true): string[] {
+  const { inScore, nearScore, inSmile, inDecoy } = masks(score, width, reel);
   const rand = rng(seed + 101);
   const pick = (a: string[]) => a[Math.floor(rand() * a.length)];
   const hit = (m: (x: number, y: number) => boolean, b: Blob) => {
@@ -243,7 +244,7 @@ function revealColours(bs: Blob[], score: string, width: number, seed: number): 
   };
   return bs.map((b) => {
     const s = hit(inScore, b);
-    const m = hit(inSmile, b);
+    const m = smile && hit(inSmile, b);
     if (s && !m && TRIAL.includes('b') && rand() < 0.28) return pick(NONE);
     if (!s && !m && !hit(nearScore, b) && hit(inDecoy, b)) return pick(SCORE);
     if (!s && !m && !hit(nearScore, b)) {
@@ -272,10 +273,17 @@ function plainColours(reveal: string[], seed: number): string[] {
  * The scribble drawing: image 1 (shown null) or image 2 for `shown`, then `extra` (whatever was
  * drawn on it, kept through switches).
  */
-export function scribbleDrawing(seed: number, width: number, shown: string | null, id = uid(), extra: Stroke[] = []): DrawingBlock | null {
-  const bs = blobs(seed, width);
+export function scribbleDrawing(
+  seed: number,
+  width: number,
+  shown: string | null,
+  id = uid(),
+  extra: Stroke[] = [],
+  reel?: { smile: boolean },
+): DrawingBlock | null {
+  const bs = blobs(seed, width, !!reel);
   // Image 1 takes its colour mix from a typical reveal (a 7) whatever is put in later.
-  const reveal = revealColours(bs, shown ?? '7', width, seed);
+  const reveal = revealColours(bs, shown ?? '7', width, seed, !!reel, shown === null || !reel || reel.smile);
   const colours = shown === null ? plainColours(reveal, seed) : reveal;
   const strokes: Stroke[] = [];
   bs.forEach((b, i) => {
@@ -285,7 +293,53 @@ export function scribbleDrawing(seed: number, width: number, shown: string | nul
   strokes.push(...extra);
   const out = exportDrawing(strokes, width, false);
   if (!out) return null;
-  return { id, type: 'drawing', strokes, canvasWidth: width, fullCanvas: true, scribble: { seed, shown, strokes: count }, ...out };
+  return { id, type: 'drawing', strokes, canvasWidth: width, fullCanvas: true, scribble: { seed, shown, strokes: count, ...(reel && { reel: true, smile: reel.smile }) }, ...out };
+}
+
+/**
+ * The reel note: a title and ten screen-sized scribble images (all image 1). The first touch on
+ * the note puts a digit in; see EditorScreen for how the images change while off screen.
+ */
+export const REEL_IMAGES = 10;
+export function reelNoteBlocks(width: number): Block[] {
+  const out: Block[] = [{ id: uid(), type: 'text', text: 'New Note' }];
+  for (let i = 0; i < REEL_IMAGES; i++) {
+    const d = scribbleDrawing(Math.floor(Math.random() * 1e9), width, null, uid(), [], { smile: false });
+    if (d) out.push(d);
+  }
+  out.push({ id: uid(), type: 'text', text: '' });
+  return out;
+}
+
+/** What a reel image shows: image 1, the score alone, or the score with the smiley. */
+export type ReelState = 'plain' | 'num' | 'full';
+export function reelState(b: DrawingBlock): ReelState {
+  if (!b.scribble || b.scribble.shown == null) return 'plain';
+  return b.scribble.smile ? 'full' : 'num';
+}
+/** `b` redrawn to show `state` for `digit` (same blobs, whatever was drawn on it kept). */
+export function reelDrawing(b: DrawingBlock, state: ReelState, digit: number): DrawingBlock | null {
+  if (!b.scribble) return null;
+  const extra = b.strokes.slice(b.scribble.strokes ?? b.strokes.length);
+  return scribbleDrawing(b.scribble.seed, b.canvasWidth, state === 'plain' ? null : String(digit), b.id, extra, { smile: state === 'full' });
+}
+
+const REEL_WAIT_KEY = 'fake-note:reel-wait';
+/** Seconds the reel must rest on one image before it becomes the chosen one. */
+export function getReelWait(): number {
+  try {
+    const v = Number(localStorage.getItem(REEL_WAIT_KEY));
+    return v >= 1 && v <= 10 ? v : 3;
+  } catch {
+    return 3;
+  }
+}
+export function setReelWait(v: number) {
+  try {
+    localStorage.setItem(REEL_WAIT_KEY, String(v));
+  } catch {
+    /* private mode: this session only */
+  }
 }
 
 /** The template: a title and the scribble patch. */

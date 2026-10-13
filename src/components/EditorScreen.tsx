@@ -38,7 +38,20 @@ import { COUNTRY_CODES } from '../lib/countryCodes';
 import { flipbookNoteBlocks, getFlipResult, getRevealMode, setFlipResult, setRevealMode, type RevealMode } from '../lib/flipbook';
 import Flipbook from './Flipbook';
 import Plate from './Plate';
-import { getScribbleSwitch, getScribbleWhen, scribbleDrawing, scribbleNoteBlocks, setScribbleSwitch, setScribbleWhen } from '../lib/scribble';
+import {
+  getReelWait,
+  getScribbleSwitch,
+  getScribbleWhen,
+  reelDrawing,
+  reelNoteBlocks,
+  reelState,
+  scribbleDrawing,
+  scribbleNoteBlocks,
+  setReelWait,
+  setScribbleSwitch,
+  setScribbleWhen,
+  type ReelState,
+} from '../lib/scribble';
 import { getPlateInput, plateAnswer, plateDrawing, plateNoteBlocks, plateRowsFor, setPlateInput, withPlateTail } from '../lib/plate';
 import { SHOPPING_LIST, getP11NoteId, getP11Result, setP11FeedbackId, setP11Note, setP11Result, withAnswer } from '../lib/predict11';
 import { activeTemplate, findTemplateNote, matchForcedItem, templateBlocks, templateLines } from '../lib/magic';
@@ -433,6 +446,8 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
 
   const mediaTap = async (i: number) => {
     if (Date.now() < noFocusUntil.current) return;
+    const tapped = blocks[i];
+    if (tapped.type === 'drawing' && tapped.scribble?.reel) return; // a reel image is only looked at
     if (plateListening.current) return; // reading the filter note: a tap must not open the plate for drawing
     const b = blocks[i];
     if (b.type === 'drawing') {
@@ -917,7 +932,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
 
   // ----- scribble note: one digit in (motion or keypad), then image 1 turns into image 2 -----
 
-  const scribbleIndex = () => blocksRef.current.findIndex((b) => b.type === 'drawing' && !!b.scribble);
+  const scribbleIndex = () => blocksRef.current.findIndex((b) => b.type === 'drawing' && !!b.scribble && !b.scribble.reel);
   /** The image the scribble showed just before a fade, laid over the new one while it fades out. */
   const [scribbleFade, setScribbleFade] = useState<{ id: string; src: string; key: number } | null>(null);
   const scribbleTimer = useRef(0);
@@ -977,7 +992,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
   useEffect(() => {
     if (scribbleOpened.current) return;
     scribbleOpened.current = true;
-    const b = blocks.find((x) => x.type === 'drawing' && x.scribble);
+    const b = blocks.find((x) => x.type === 'drawing' && x.scribble && !x.scribble.reel);
     if (!b || b.type !== 'drawing' || !b.scribble) return;
     // A reading from the list (tap "Notes"): its first digit is the score, used once. It either
     // waits for the first tap on the note or (Scribble Reveal → On Open) is already shown.
@@ -996,6 +1011,110 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
     setScribblePending(score);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // ----- reel note: ten scribble images; the first touch puts a digit in -----
+  //
+  // The drawing area is a 3 × 3 grid (1 2 3 / 4 5 6 / 7 8 9): where the first touch after opening
+  // lands is the digit (the touch scrolls as usual). From then on every image off screen is
+  // redrawn with the score alone (dark under red, nothing under blue). Once the reel rests on one
+  // image for a few seconds and that image has the score, it is the chosen one: the others go
+  // back to image 1, and the chosen one gets the smiley as well once it is off screen. Nothing
+  // is ever redrawn while on screen.
+
+  const isReel = blocks.some((b) => b.type === 'drawing' && b.scribble?.reel);
+  const reel = useRef<{ digit: number | null; chosen: string | null; busy: boolean; rest: number }>({ digit: null, chosen: null, busy: false, rest: 0 });
+  const onScreen = (id: string) => {
+    const el = mediaRefs.current.get(id);
+    if (!el) return false;
+    const r = el.getBoundingClientRect();
+    return r.bottom > 0 && r.top < window.innerHeight;
+  };
+  const reelTarget = (b: DrawingBlock): ReelState => {
+    const { digit, chosen } = reel.current;
+    if (digit === null) return 'plain';
+    if (chosen === null) return 'num';
+    return b.id === chosen ? 'full' : 'plain';
+  };
+  /** Redraws the off-screen images that are not what they should be, nearest first, one at a time. */
+  const pumpReel = () => {
+    const r = reel.current;
+    if (r.busy) return;
+    const mid = window.innerHeight / 2;
+    const todo = blocksRef.current
+      .filter((b): b is DrawingBlock => b.type === 'drawing' && !!b.scribble?.reel)
+      .filter((b) => reelState(b) !== reelTarget(b) && !onScreen(b.id))
+      .map((b) => {
+        const rect = mediaRefs.current.get(b.id)?.getBoundingClientRect();
+        return { b, d: rect ? Math.abs((rect.top + rect.bottom) / 2 - mid) : 1e9 };
+      })
+      .sort((p, q) => p.d - q.d);
+    if (!todo.length) return;
+    r.busy = true;
+    window.setTimeout(() => {
+      const b = todo[0].b;
+      const want = reelTarget(b);
+      const next = reelDrawing(b, want, r.digit ?? 0);
+      // It may have scrolled into view meanwhile: then it waits for its next time off screen.
+      const bs = blocksRef.current;
+      if (next && !onScreen(b.id) && bs.some((x) => x.id === b.id)) actions.setBlocks(note.id, bs.map((x) => (x.id === b.id ? next : x)), false);
+      r.busy = false;
+      window.setTimeout(pumpReel, 30);
+    }, 0);
+  };
+  const pumpReelRef = useRef(pumpReel);
+  pumpReelRef.current = pumpReel;
+  /** The image across the middle of the screen. */
+  const centredReel = () => {
+    const mid = window.innerHeight / 2;
+    return blocksRef.current.find((b) => {
+      if (b.type !== 'drawing' || !b.scribble?.reel) return false;
+      const rect = mediaRefs.current.get(b.id)?.getBoundingClientRect();
+      return !!rect && rect.top <= mid && rect.bottom >= mid;
+    }) as DrawingBlock | undefined;
+  };
+  /** After a rest of a few seconds on an image that shows the score, it is the chosen one. */
+  const armReelRest = () => {
+    const r = reel.current;
+    window.clearTimeout(r.rest);
+    if (r.digit === null || r.chosen !== null) return;
+    r.rest = window.setTimeout(() => {
+      const c = centredReel();
+      if (c && reelState(c) !== 'plain') r.chosen = c.id;
+      pumpReelRef.current();
+    }, getReelWait() * 1000);
+  };
+  const armReelRestRef = useRef(armReelRest);
+  armReelRestRef.current = armReelRest;
+  useEffect(() => {
+    if (!isReel) return;
+    const r = reel.current;
+    r.digit = null;
+    r.chosen = null;
+    // Opening starts over: whatever the last show left goes back to image 1 (off screen first).
+    pumpReelRef.current();
+    const first = (e: PointerEvent) => {
+      const area = scrollRef.current?.getBoundingClientRect();
+      if (!area || r.digit !== null) return;
+      const col = Math.min(2, Math.max(0, Math.floor(((e.clientX - area.left) / area.width) * 3)));
+      const row = Math.min(2, Math.max(0, Math.floor(((e.clientY - area.top) / area.height) * 3)));
+      r.digit = row * 3 + col + 1;
+      window.removeEventListener('pointerdown', first, true);
+      armReelRestRef.current();
+      pumpReelRef.current();
+    };
+    window.addEventListener('pointerdown', first, true);
+    const scroller = scrollRef.current;
+    const onScroll = () => {
+      armReelRestRef.current();
+      pumpReelRef.current();
+    };
+    scroller?.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', first, true);
+      scroller?.removeEventListener('scroll', onScroll);
+      window.clearTimeout(r.rest);
+    };
+  }, [isReel]);
 
   // ----- filter note, input in the note: the number goes in here, by motion or the keypad -----
 
@@ -1159,6 +1278,13 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
                 ],
               },
               {
+                label: 'Reel Rest',
+                detail: `${getReelWait()} s on one image picks it`,
+                submenu: [
+                  [2, 3, 4, 5].map((v) => ({ label: `${v} s`, checked: getReelWait() === v, onSelect: () => setReelWait(v) })),
+                ],
+              },
+              {
                 label: 'Motion Debug',
                 detail: motionDebug ? 'On · faint status at the top' : 'Off',
                 checked: motionDebug,
@@ -1176,6 +1302,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
               { label: 'New 11 Note', detail: 'Two lines (ll); the answer waits one screen below', onSelect: newElevenNote },
               { label: 'New Filter Note', detail: 'Red / blue cellophane shows the number', onSelect: newPlateNote },
               { label: 'New Scribble Note', detail: 'One digit in; red shows the score, blue a smiley', onSelect: newScribbleNote },
+              { label: 'New Reel Note', detail: 'Ten scribbles; the first touch (3 × 3 grid) is the digit', onSelect: newReelNote },
               {
                 label: 'New Shopping List',
                 detail: 'Its apples / eggs show what “Notes” read (for the 11 and filter notes)',
@@ -1335,6 +1462,13 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
     const at = Date.now() - (3 + Math.random() * 3) * 86_400_000;
     actions.createNote(note.folderId, scribbleNoteBlocks(window.innerWidth), at);
     overlay.toast('Scribble note created');
+  };
+
+  /** Creates the reel template note (backdated like the others). */
+  const newReelNote = () => {
+    const at = Date.now() - (3 + Math.random() * 3) * 86_400_000;
+    actions.createNote(note.folderId, reelNoteBlocks(window.innerWidth), at);
+    overlay.toast('Reel note created');
   };
 
   /** Creates the filter template note: its hidden number is what “Notes” reads on the list (else neutral). */
