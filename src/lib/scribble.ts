@@ -11,14 +11,28 @@ import type { Block, DrawingBlock, Stroke } from '../types';
 import { exportDrawing } from './drawing';
 import { uid } from './id';
 
+/** TRIAL flags (localStorage fake-note:scribble-trial): d = decoy strokes, b = break the score up, v = violet blues. */
+const TRIAL = (() => {
+  try {
+    return localStorage.getItem('fake-note:scribble-trial') ?? '';
+  } catch {
+    return '';
+  }
+})();
+/** TRIAL s: fewer, simpler scribbles with more white between them. */
+const SPARSE = TRIAL.includes('s');
+const LOOPS = SPARSE ? 2.2 : 3.2;
+const HATCH = SPARSE ? 5 : 8;
 /** Dark under red only: the score. */
-const SCORE = ['#2979ff', '#00b0ff', '#40c4ff', '#2962ff', '#00e5ff'];
+const SCORE = TRIAL.includes('v') ? ['#304ffe', '#3d5afe', '#2962ff', '#3c1fff', '#4a3aff'] : ['#2979ff', '#00b0ff', '#40c4ff', '#2962ff', '#00e5ff'];
 /** Dark under blue only: the smiley. */
 const SMILE = ['#ff1744', '#ff6d00', '#ffd600', '#ff3d00', '#ffab00'];
 /** Dark under both: where the score and the smiley meet. */
 const BOTH = ['#00c853', '#00a040', '#212121', '#2e7d32'];
 /** Vanishes under both. */
-const NONE = ['#ff40ff', '#ff80ff', '#ea80fc', '#ff66ff', '#f48fff', '#e040fb'];
+const NONE = TRIAL.includes('v')
+  ? ['#ff40ff', '#ff80ff', '#ea80fc', '#ff66ff', '#f48fff', '#e040fb', '#f3b6ff', '#e8a6ff', '#f0b3ff']
+  : ['#ff40ff', '#ff80ff', '#ea80fc', '#ff66ff', '#f48fff', '#e040fb'];
 /** Background blobs that still take a score / smiley colour, so colour is spread over the whole patch. */
 const NOISE = 0.12;
 /** In image 1, the share of blue-filter-dark colours left in (the rest become harmless ones). */
@@ -59,26 +73,39 @@ interface Blob {
 }
 
 /** The drawing's size and the face-sized patch inside it, for a canvas `width` wide. */
-function frame(width: number) {
+function frame(width: number, reel = false) {
   const k = width / 393;
   const r = 175 * k;
-  return { k, r, cx: width / 2, cy: r * 1.05 + 16 * k, height: r * 2.1 + 32 * k };
+  if (reel || getScribbleLayout() === 'full') {
+    // Like the filter note: the whole width (text margins) and down to the toolbar. A reel image
+    // is about one screen tall, so one sits in the middle of the screen at a time.
+    const top = 18 * k;
+    const h = Math.max(380 * k, window.innerHeight - (reel ? 190 : 250));
+    const x0 = 20 * k;
+    const x1 = width - 20 * k;
+    return { k, r, cx: width / 2, cy: top + h / 2, height: top + h + 16 * k, rect: { x0, x1, y0: top, y1: top + h }, sx: (x1 - x0) / (350 * k), sy: h / (r * 2.1) };
+  }
+  return { k, r, cx: width / 2, cy: r * 1.05 + 16 * k, height: r * 2.1 + 32 * k, rect: null, sx: 1, sy: 1 };
 }
 
 /** The blobs: dart-thrown inside a ragged face-sized oval, overlapping a little, with gaps. */
-function blobs(seed: number, width: number): Blob[] {
-  const { k, r, cx, cy, height } = frame(width);
+function blobs(seed: number, width: number, reel = false): Blob[] {
+  const { k, r, cx, cy, height, rect } = frame(width, reel);
   const rand = rng(seed);
   const kinds: Kind[] = ['loop', 'loop', 'hatch', 'cross', 'swirl', 'dabs', 'wave'];
   const out: Blob[] = [];
   for (let t = 0; t < 8000; t++) {
-    const s = 17 * k * (0.75 + rand() * 0.5);
+    const s = (SPARSE ? 22 : 17) * k * (0.75 + rand() * 0.5);
     const x = rand() * width;
     const y = rand() * height;
     const ang = Math.atan2(y - cy, x - cx);
     const edge = 1 + 0.06 * Math.sin(ang * 5 + 1) + 0.04 * Math.sin(ang * 9);
-    if (((x - cx) / r) ** 2 + ((y - cy) / (r * 1.05)) ** 2 > edge * edge) continue;
-    if (out.every((o) => (o.x - x) ** 2 + (o.y - y) ** 2 > ((o.s + s) * 0.6) ** 2)) {
+    if (rect) {
+      // a rectangle with ragged edges
+      const m = 6 * k * (1 + Math.sin(x * 0.11 + y * 0.07) + Math.sin(y * 0.13));
+      if (x < rect.x0 + m || x > rect.x1 - m || y < rect.y0 + m || y > rect.y1 - m) continue;
+    } else if (((x - cx) / r) ** 2 + ((y - cy) / (r * 1.05)) ** 2 > edge * edge) continue;
+    if (out.every((o) => (o.x - x) ** 2 + (o.y - y) ** 2 > ((o.s + s) * (SPARSE ? 0.7 : 0.6)) ** 2)) {
       out.push({ x, y, s, a: rand() * Math.PI, kind: kinds[Math.floor(rand() * kinds.length)] });
     }
   }
@@ -94,25 +121,25 @@ function blobStrokes(b: Blob, seed: number): number[][] {
   const along = (u: number, v: number, a = b.a) => add(b.x + u * Math.cos(a) - v * Math.sin(a), b.y + u * Math.sin(a) + v * Math.cos(a));
   switch (b.kind) {
     case 'loop':
-      for (let t = 0; t < Math.PI * 2 * 3.2; t += 0.25) {
-        const rad = b.s * (0.82 - (t / (Math.PI * 2 * 3.2)) * 0.55) + (q() - 0.5) * 3;
+      for (let t = 0; t < Math.PI * 2 * LOOPS; t += 0.25) {
+        const rad = b.s * (0.82 - (t / (Math.PI * 2 * LOOPS)) * 0.55) + (q() - 0.5) * 3;
         add(b.x + Math.cos(t) * rad, b.y + Math.sin(t) * rad * 0.92);
       }
       break;
     case 'swirl':
-      for (let t = 0; t < Math.PI * 2 * 4.5; t += 0.3) {
+      for (let t = 0; t < Math.PI * 2 * (SPARSE ? 2 : 4.5); t += 0.3) {
         const rad = b.s * 0.55 * (1 - t / (Math.PI * 2 * 5)) + (q() - 0.5) * 2;
         add(b.x + Math.cos(t) * rad, b.y + Math.sin(t) * rad);
       }
       break;
     case 'cross':
-      for (const da of [0, Math.PI / 2]) {
+      for (const da of SPARSE ? [0] : [0, Math.PI / 2]) {
         for (let i = 0; i <= 6; i++) along((i / 6 - 0.5) * b.s * 1.5, (i % 2 ? 1 : -1) * b.s * 0.65, b.a + da);
         lift();
       }
       break;
     case 'dabs':
-      for (let i = 0; i < 5; i++) {
+      for (let i = 0; i < (SPARSE ? 3 : 5); i++) {
         const ox = b.x + (q() - 0.5) * b.s * 1.3;
         const oy = b.y + (q() - 0.5) * b.s * 1.3;
         const a2 = b.a + (q() - 0.5) * 0.6;
@@ -126,14 +153,16 @@ function blobStrokes(b: Blob, seed: number): number[][] {
       for (let t = 0; t <= 1; t += 0.04) along((t - 0.5) * b.s * 1.6, Math.sin(t * Math.PI * 7) * b.s * 0.6);
       break;
     default:
-      for (let i = 0; i <= 8; i++) along((i / 8 - 0.5) * b.s * 1.7, (i % 2 ? 1 : -1) * b.s * 0.7 + (q() - 0.5) * 5);
+      for (let i = 0; i <= HATCH; i++) along((i / HATCH - 0.5) * b.s * 1.7, (i % 2 ? 1 : -1) * b.s * 0.7 + (q() - 0.5) * 5);
   }
   return pts.filter((p) => p.length);
 }
 
 /** Point tests for the score, a band around it (kept free of noise) and the smiley. */
-function masks(score: string, width: number) {
-  const { k, cx, cy, height } = frame(width);
+function masks(score: string, width: number, reel = false) {
+  const { k, cx, cy, height, sx, sy } = frame(width, reel);
+  // The smiley keeps a face's proportions: as big as the patch's narrower side allows.
+  const fs = Math.min(sx, sy);
   const W = Math.ceil(width);
   const H = Math.ceil(height);
   const make = (draw: (x: CanvasRenderingContext2D) => void) => {
@@ -148,12 +177,12 @@ function masks(score: string, width: number) {
   };
   const drawScore = (x: CanvasRenderingContext2D, pen: number) => {
     const chars = [...score];
-    const h = 330 * k;
+    const h = 330 * k * Math.min(sy, 1.5);
     const sk = h / 160;
     const w = 100 * sk;
     const gap = 8 * k;
     const total = chars.length * w + (chars.length - 1) * gap;
-    const scale = Math.min(1, (300 * k) / total);
+    const scale = Math.min(1, (300 * k * sx) / total);
     x.lineCap = 'round';
     x.lineJoin = 'round';
     chars.forEach((ch, i) => {
@@ -165,27 +194,47 @@ function masks(score: string, width: number) {
       x.restore();
     });
   };
-  const inScore = make((x) => drawScore(x, 40 * k));
+  const inScore = make((x) => drawScore(x, (TRIAL.includes('b') || SPARSE ? 56 : 40) * k));
   const nearScore = make((x) => drawScore(x, 74 * k));
   const inSmile = make((x) => {
     x.beginPath();
-    x.ellipse(cx - 66 * k, cy - 60 * k, 34 * k, 50 * k, 0, 0, Math.PI * 2);
+    x.ellipse(cx - 66 * k * fs, cy - 60 * k * fs, 34 * k * fs, 50 * k * fs, 0, 0, Math.PI * 2);
     x.fill();
     x.beginPath();
-    x.ellipse(cx + 66 * k, cy - 60 * k, 34 * k, 50 * k, 0, 0, Math.PI * 2);
+    x.ellipse(cx + 66 * k * fs, cy - 60 * k * fs, 34 * k * fs, 50 * k * fs, 0, 0, Math.PI * 2);
     x.fill();
-    x.lineWidth = 50 * k;
+    x.lineWidth = 50 * k * Math.max(1, fs * 0.9);
     x.lineCap = 'round';
     x.beginPath();
-    x.arc(cx, cy - 20 * k, 118 * k, 0.2 * Math.PI, 0.8 * Math.PI);
+    x.save();
+    x.translate(cx, cy - 20 * k * fs);
+    x.arc(0, 0, 118 * k * fs, 0.2 * Math.PI, 0.8 * Math.PI);
+    x.restore();
     x.stroke();
   });
-  return { inScore, nearScore, inSmile };
+  // decoy strokes: short random lines, coloured like the score where they are clear of it
+  const drand = rng(score.charCodeAt(0) * 977 + width);
+  const inDecoy = make((x) => {
+    if (!TRIAL.includes('d')) return;
+    x.lineWidth = 34 * k;
+    x.lineCap = 'round';
+    for (let i = 0; i < 9; i++) {
+      const x0 = drand() * width;
+      const y0 = drand() * height;
+      const a = drand() * Math.PI;
+      const l = (60 + drand() * 70) * k;
+      x.beginPath();
+      x.moveTo(x0, y0);
+      x.quadraticCurveTo(x0 + Math.cos(a + 0.6) * l * 0.6, y0 + Math.sin(a + 0.6) * l * 0.6, x0 + Math.cos(a) * l, y0 + Math.sin(a) * l);
+      x.stroke();
+    }
+  });
+  return { inScore, nearScore, inSmile, inDecoy };
 }
 
-/** Colours of image 2 for `score`, one per blob. */
-function revealColours(bs: Blob[], score: string, width: number, seed: number): string[] {
-  const { inScore, nearScore, inSmile } = masks(score, width);
+/** Colours of image 2 for `score`, one per blob (without `smile`: the score alone, nothing under blue). */
+function revealColours(bs: Blob[], score: string, width: number, seed: number, reel = false, smile = true): string[] {
+  const { inScore, nearScore, inSmile, inDecoy } = masks(score, width, reel);
   const rand = rng(seed + 101);
   const pick = (a: string[]) => a[Math.floor(rand() * a.length)];
   const hit = (m: (x: number, y: number) => boolean, b: Blob) => {
@@ -195,7 +244,9 @@ function revealColours(bs: Blob[], score: string, width: number, seed: number): 
   };
   return bs.map((b) => {
     const s = hit(inScore, b);
-    const m = hit(inSmile, b);
+    const m = smile && hit(inSmile, b);
+    if (s && !m && TRIAL.includes('b') && rand() < 0.28) return pick(NONE);
+    if (!s && !m && !hit(nearScore, b) && hit(inDecoy, b)) return pick(SCORE);
     if (!s && !m && !hit(nearScore, b)) {
       const z = rand();
       if (z < NOISE * 0.45) return pick(SCORE);
@@ -222,20 +273,73 @@ function plainColours(reveal: string[], seed: number): string[] {
  * The scribble drawing: image 1 (shown null) or image 2 for `shown`, then `extra` (whatever was
  * drawn on it, kept through switches).
  */
-export function scribbleDrawing(seed: number, width: number, shown: string | null, id = uid(), extra: Stroke[] = []): DrawingBlock | null {
-  const bs = blobs(seed, width);
+export function scribbleDrawing(
+  seed: number,
+  width: number,
+  shown: string | null,
+  id = uid(),
+  extra: Stroke[] = [],
+  reel?: { smile: boolean },
+): DrawingBlock | null {
+  const bs = blobs(seed, width, !!reel);
   // Image 1 takes its colour mix from a typical reveal (a 7) whatever is put in later.
-  const reveal = revealColours(bs, shown ?? '7', width, seed);
+  const reveal = revealColours(bs, shown ?? '7', width, seed, !!reel, shown === null || !reel || reel.smile);
   const colours = shown === null ? plainColours(reveal, seed) : reveal;
   const strokes: Stroke[] = [];
   bs.forEach((b, i) => {
-    for (const points of blobStrokes(b, seed * 31 + i)) strokes.push({ tool: 'pen', color: colours[i], width: b.s * 0.34, points });
+    for (const points of blobStrokes(b, seed * 31 + i)) strokes.push({ tool: 'pen', color: colours[i], width: b.s * (SPARSE ? 0.42 : 0.34), points });
   });
   const count = strokes.length;
   strokes.push(...extra);
   const out = exportDrawing(strokes, width, false);
   if (!out) return null;
-  return { id, type: 'drawing', strokes, canvasWidth: width, fullCanvas: true, scribble: { seed, shown, strokes: count }, ...out };
+  return { id, type: 'drawing', strokes, canvasWidth: width, fullCanvas: true, scribble: { seed, shown, strokes: count, ...(reel && { reel: true, smile: reel.smile }) }, ...out };
+}
+
+/**
+ * The reel note: a title and ten screen-sized scribble images (all image 1). The first touch on
+ * the note puts a digit in; see EditorScreen for how the images change while off screen.
+ */
+export const REEL_IMAGES = 10;
+export function reelNoteBlocks(width: number): Block[] {
+  const out: Block[] = [{ id: uid(), type: 'text', text: 'New Note' }];
+  for (let i = 0; i < REEL_IMAGES; i++) {
+    const d = scribbleDrawing(Math.floor(Math.random() * 1e9), width, null, uid(), [], { smile: false });
+    if (d) out.push(d);
+  }
+  out.push({ id: uid(), type: 'text', text: '' });
+  return out;
+}
+
+/** What a reel image shows: image 1, the score alone, or the score with the smiley. */
+export type ReelState = 'plain' | 'num' | 'full';
+export function reelState(b: DrawingBlock): ReelState {
+  if (!b.scribble || b.scribble.shown == null) return 'plain';
+  return b.scribble.smile ? 'full' : 'num';
+}
+/** `b` redrawn to show `state` for `digit` (same blobs, whatever was drawn on it kept). */
+export function reelDrawing(b: DrawingBlock, state: ReelState, digit: number): DrawingBlock | null {
+  if (!b.scribble) return null;
+  const extra = b.strokes.slice(b.scribble.strokes ?? b.strokes.length);
+  return scribbleDrawing(b.scribble.seed, b.canvasWidth, state === 'plain' ? null : String(digit), b.id, extra, { smile: state === 'full' });
+}
+
+const REEL_WAIT_KEY = 'fake-note:reel-wait';
+/** Seconds the reel must rest on one image before it becomes the chosen one. */
+export function getReelWait(): number {
+  try {
+    const v = Number(localStorage.getItem(REEL_WAIT_KEY));
+    return v >= 1 && v <= 10 ? v : 3;
+  } catch {
+    return 3;
+  }
+}
+export function setReelWait(v: number) {
+  try {
+    localStorage.setItem(REEL_WAIT_KEY, String(v));
+  } catch {
+    /* private mode: this session only */
+  }
 }
 
 /** The template: a title and the scribble patch. */
@@ -277,5 +381,15 @@ export function setScribbleWhen(v: ScribbleWhen) {
     localStorage.setItem(WHEN_KEY, v);
   } catch {
     /* private mode: this session only */
+  }
+}
+
+const LAYOUT_KEY = 'fake-note:scribble-layout';
+/** TRIAL: the patch as a face-sized oval, or filling the note like the filter note. */
+export function getScribbleLayout(): 'face' | 'full' {
+  try {
+    return localStorage.getItem(LAYOUT_KEY) === 'full' ? 'full' : 'face';
+  } catch {
+    return 'face';
   }
 }

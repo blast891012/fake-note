@@ -48,7 +48,8 @@ export interface DrawingBlock {
    */
   /** A scribble note's patch (see lib/scribble): which seed, and the score shown (null: image 1). */
   /** `strokes`: how many of the strokes are the patch's own (the rest were drawn on it). */
-  scribble?: { seed: number; shown: string | null; strokes?: number };
+  /** `reel`: one of a reel note's images; `smile`: it shows the smiley under blue too. */
+  scribble?: { seed: number; shown: string | null; strokes?: number; reel?: boolean; smile?: boolean };
   plate?: {
     rows: number;
     strokes: number;
