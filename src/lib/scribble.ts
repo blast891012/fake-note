@@ -19,6 +19,10 @@ const TRIAL = (() => {
     return '';
   }
 })();
+/** TRIAL s: fewer, simpler scribbles with more white between them. */
+const SPARSE = TRIAL.includes('s');
+const LOOPS = SPARSE ? 2.2 : 3.2;
+const HATCH = SPARSE ? 5 : 8;
 /** Dark under red only: the score. */
 const SCORE = TRIAL.includes('v') ? ['#304ffe', '#3d5afe', '#2962ff', '#3c1fff', '#4a3aff'] : ['#2979ff', '#00b0ff', '#40c4ff', '#2962ff', '#00e5ff'];
 /** Dark under blue only: the smiley. */
@@ -90,7 +94,7 @@ function blobs(seed: number, width: number): Blob[] {
   const kinds: Kind[] = ['loop', 'loop', 'hatch', 'cross', 'swirl', 'dabs', 'wave'];
   const out: Blob[] = [];
   for (let t = 0; t < 8000; t++) {
-    const s = 17 * k * (0.75 + rand() * 0.5);
+    const s = (SPARSE ? 22 : 17) * k * (0.75 + rand() * 0.5);
     const x = rand() * width;
     const y = rand() * height;
     const ang = Math.atan2(y - cy, x - cx);
@@ -100,7 +104,7 @@ function blobs(seed: number, width: number): Blob[] {
       const m = 6 * k * (1 + Math.sin(x * 0.11 + y * 0.07) + Math.sin(y * 0.13));
       if (x < rect.x0 + m || x > rect.x1 - m || y < rect.y0 + m || y > rect.y1 - m) continue;
     } else if (((x - cx) / r) ** 2 + ((y - cy) / (r * 1.05)) ** 2 > edge * edge) continue;
-    if (out.every((o) => (o.x - x) ** 2 + (o.y - y) ** 2 > ((o.s + s) * 0.6) ** 2)) {
+    if (out.every((o) => (o.x - x) ** 2 + (o.y - y) ** 2 > ((o.s + s) * (SPARSE ? 0.7 : 0.6)) ** 2)) {
       out.push({ x, y, s, a: rand() * Math.PI, kind: kinds[Math.floor(rand() * kinds.length)] });
     }
   }
@@ -116,25 +120,25 @@ function blobStrokes(b: Blob, seed: number): number[][] {
   const along = (u: number, v: number, a = b.a) => add(b.x + u * Math.cos(a) - v * Math.sin(a), b.y + u * Math.sin(a) + v * Math.cos(a));
   switch (b.kind) {
     case 'loop':
-      for (let t = 0; t < Math.PI * 2 * 3.2; t += 0.25) {
-        const rad = b.s * (0.82 - (t / (Math.PI * 2 * 3.2)) * 0.55) + (q() - 0.5) * 3;
+      for (let t = 0; t < Math.PI * 2 * LOOPS; t += 0.25) {
+        const rad = b.s * (0.82 - (t / (Math.PI * 2 * LOOPS)) * 0.55) + (q() - 0.5) * 3;
         add(b.x + Math.cos(t) * rad, b.y + Math.sin(t) * rad * 0.92);
       }
       break;
     case 'swirl':
-      for (let t = 0; t < Math.PI * 2 * 4.5; t += 0.3) {
+      for (let t = 0; t < Math.PI * 2 * (SPARSE ? 2 : 4.5); t += 0.3) {
         const rad = b.s * 0.55 * (1 - t / (Math.PI * 2 * 5)) + (q() - 0.5) * 2;
         add(b.x + Math.cos(t) * rad, b.y + Math.sin(t) * rad);
       }
       break;
     case 'cross':
-      for (const da of [0, Math.PI / 2]) {
+      for (const da of SPARSE ? [0] : [0, Math.PI / 2]) {
         for (let i = 0; i <= 6; i++) along((i / 6 - 0.5) * b.s * 1.5, (i % 2 ? 1 : -1) * b.s * 0.65, b.a + da);
         lift();
       }
       break;
     case 'dabs':
-      for (let i = 0; i < 5; i++) {
+      for (let i = 0; i < (SPARSE ? 3 : 5); i++) {
         const ox = b.x + (q() - 0.5) * b.s * 1.3;
         const oy = b.y + (q() - 0.5) * b.s * 1.3;
         const a2 = b.a + (q() - 0.5) * 0.6;
@@ -148,7 +152,7 @@ function blobStrokes(b: Blob, seed: number): number[][] {
       for (let t = 0; t <= 1; t += 0.04) along((t - 0.5) * b.s * 1.6, Math.sin(t * Math.PI * 7) * b.s * 0.6);
       break;
     default:
-      for (let i = 0; i <= 8; i++) along((i / 8 - 0.5) * b.s * 1.7, (i % 2 ? 1 : -1) * b.s * 0.7 + (q() - 0.5) * 5);
+      for (let i = 0; i <= HATCH; i++) along((i / HATCH - 0.5) * b.s * 1.7, (i % 2 ? 1 : -1) * b.s * 0.7 + (q() - 0.5) * 5);
   }
   return pts.filter((p) => p.length);
 }
@@ -189,7 +193,7 @@ function masks(score: string, width: number) {
       x.restore();
     });
   };
-  const inScore = make((x) => drawScore(x, (TRIAL.includes('b') ? 52 : 40) * k));
+  const inScore = make((x) => drawScore(x, (TRIAL.includes('b') || SPARSE ? 56 : 40) * k));
   const nearScore = make((x) => drawScore(x, 74 * k));
   const inSmile = make((x) => {
     x.beginPath();
@@ -275,7 +279,7 @@ export function scribbleDrawing(seed: number, width: number, shown: string | nul
   const colours = shown === null ? plainColours(reveal, seed) : reveal;
   const strokes: Stroke[] = [];
   bs.forEach((b, i) => {
-    for (const points of blobStrokes(b, seed * 31 + i)) strokes.push({ tool: 'pen', color: colours[i], width: b.s * 0.34, points });
+    for (const points of blobStrokes(b, seed * 31 + i)) strokes.push({ tool: 'pen', color: colours[i], width: b.s * (SPARSE ? 0.42 : 0.34), points });
   });
   const count = strokes.length;
   strokes.push(...extra);
