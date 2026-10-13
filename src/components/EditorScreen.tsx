@@ -1012,7 +1012,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // ----- reel note: ten scribble images; the first touch puts a digit in -----
+  // ----- reel note: thirty scribble images; the first touch puts a digit in -----
   //
   // The drawing area is a 3 × 3 grid (1 2 3 / 4 5 6 / 7 8 9): where the first touch after opening
   // lands is the digit (the touch scrolls as usual). From then on every image off screen is
@@ -1023,11 +1023,13 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
 
   const isReel = blocks.some((b) => b.type === 'drawing' && b.scribble?.reel);
   const reel = useRef<{ digit: number | null; chosen: string | null; busy: boolean; rest: number }>({ digit: null, chosen: null, busy: false, rest: 0 });
+  /** Whether any of the image's scribbles can be seen (its white margins don't count). */
   const onScreen = (id: string) => {
     const el = mediaRefs.current.get(id);
     if (!el) return false;
     const r = el.getBoundingClientRect();
-    return r.bottom > 0 && r.top < window.innerHeight;
+    const k = r.width / 393;
+    return r.bottom - 16 * k > 0 && r.top + 18 * k < window.innerHeight;
   };
   const reelTarget = (b: DrawingBlock): ReelState => {
     const { digit, chosen } = reel.current;
@@ -1302,7 +1304,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
               { label: 'New 11 Note', detail: 'Two lines (ll); the answer waits one screen below', onSelect: newElevenNote },
               { label: 'New Filter Note', detail: 'Red / blue cellophane shows the number', onSelect: newPlateNote },
               { label: 'New Scribble Note', detail: 'One digit in; red shows the score, blue a smiley', onSelect: newScribbleNote },
-              { label: 'New Reel Note', detail: 'Ten scribbles; the first touch (3 × 3 grid) is the digit', onSelect: newReelNote },
+              { label: 'New Reel Note', detail: 'Thirty scribbles; the first touch (3 × 3 grid) is the digit', onSelect: () => void newReelNote() },
               {
                 label: 'New Shopping List',
                 detail: 'Its apples / eggs show what “Notes” read (for the 11 and filter notes)',
@@ -1465,9 +1467,10 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
   };
 
   /** Creates the reel template note (backdated like the others). */
-  const newReelNote = () => {
+  const newReelNote = async () => {
     const at = Date.now() - (3 + Math.random() * 3) * 86_400_000;
-    actions.createNote(note.folderId, reelNoteBlocks(window.innerWidth), at);
+    overlay.toast('Drawing the reel…');
+    actions.createNote(note.folderId, await reelNoteBlocks(window.innerWidth), at);
     overlay.toast('Reel note created');
   };
 
