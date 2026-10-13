@@ -46,6 +46,8 @@ export interface DrawingBlock {
    * redrawn on each opening; anything drawn after them is kept. `shown` is the number they hid
    * last time (null: neutral colours).
    */
+  /** A scribble note's patch (see lib/scribble): which seed, and the score shown (null: image 1). */
+  scribble?: { seed: number; shown: string | null };
   plate?: {
     rows: number;
     strokes: number;

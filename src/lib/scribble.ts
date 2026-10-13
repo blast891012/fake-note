@@ -1,0 +1,264 @@
+/**
+ * Scribble note: a patch of hand-coloured blobs the size of a face. Before the reveal (image 1)
+ * it hides nothing: a blue filter shows only a little scattered noise. After a score is put in,
+ * it switches (a cut or a fade) to image 2, built on exactly the same blobs: through red
+ * cellophane the score shows (blue / cyan / green digits go dark), through blue a smiley (red /
+ * orange / yellow / green go dark). Image 1 uses image 2's own colours, shuffled over the blobs,
+ * so the switch keeps the look.
+ */
+
+import type { Block, DrawingBlock, Stroke } from '../types';
+import { exportDrawing } from './drawing';
+import { uid } from './id';
+
+/** Dark under red only: the score. */
+const SCORE = ['#2979ff', '#00b0ff', '#40c4ff', '#2962ff', '#00e5ff'];
+/** Dark under blue only: the smiley. */
+const SMILE = ['#ff1744', '#ff6d00', '#ffd600', '#ff3d00', '#ffab00'];
+/** Dark under both: where the score and the smiley meet. */
+const BOTH = ['#00c853', '#00a040', '#212121', '#2e7d32'];
+/** Vanishes under both. */
+const NONE = ['#ff40ff', '#ff80ff', '#ea80fc', '#ff66ff', '#f48fff', '#e040fb'];
+/** Background blobs that still take a score / smiley colour, so colour is spread over the whole patch. */
+const NOISE = 0.12;
+/** In image 1, the share of blue-filter-dark colours left in (the rest become harmless ones). */
+const KEEP_DARK = 0.25;
+
+/** The score as thick pen strokes in a 100 × 160 box: even width, open counters. */
+const SKELETON: Record<string, string> = {
+  0: 'M50 8 C15 8 10 50 10 80 C10 115 20 152 50 152 C80 152 90 115 90 80 C90 50 85 8 50 8 Z',
+  1: 'M28 34 L56 10 L56 150',
+  2: 'M14 44 C14 6 88 4 88 44 C88 82 18 108 12 150 L90 150',
+  3: 'M16 26 C34 2 90 6 86 42 C83 68 56 74 42 76 C62 76 92 86 90 116 C88 158 28 160 12 134',
+  4: 'M66 150 L66 10 L10 104 L94 104',
+  5: 'M86 12 L26 12 L18 70 C40 56 90 60 88 104 C86 150 34 160 12 134',
+  6: 'M80 18 C42 0 12 44 12 100 C12 142 38 152 52 152 C80 152 90 130 90 110 C90 86 72 72 52 72 C30 72 14 88 13 106',
+  7: 'M10 12 L90 12 L40 150',
+  8: 'M50 76 C24 76 18 58 18 42 C18 22 32 8 50 8 C68 8 82 22 82 42 C82 58 76 76 50 76 C22 76 12 96 12 114 C12 138 30 152 50 152 C70 152 88 138 88 114 C88 96 78 76 50 76 Z',
+  9: 'M20 142 C58 160 88 116 88 60 C88 16 62 8 48 8 C20 8 10 30 10 50 C10 74 30 88 48 88 C70 88 86 72 87 56',
+};
+
+function rng(seed: number) {
+  let s = (seed * 2654435761) >>> 0;
+  return () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = s;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+type Kind = 'loop' | 'hatch' | 'cross' | 'swirl' | 'dabs' | 'wave';
+interface Blob {
+  x: number;
+  y: number;
+  s: number;
+  a: number;
+  kind: Kind;
+}
+
+/** The drawing's size and the face-sized patch inside it, for a canvas `width` wide. */
+function frame(width: number) {
+  const k = width / 393;
+  const r = 175 * k;
+  return { k, r, cx: width / 2, cy: r * 1.05 + 16 * k, height: r * 2.1 + 32 * k };
+}
+
+/** The blobs: dart-thrown inside a ragged face-sized oval, overlapping a little, with gaps. */
+function blobs(seed: number, width: number): Blob[] {
+  const { k, r, cx, cy, height } = frame(width);
+  const rand = rng(seed);
+  const kinds: Kind[] = ['loop', 'loop', 'hatch', 'cross', 'swirl', 'dabs', 'wave'];
+  const out: Blob[] = [];
+  for (let t = 0; t < 8000; t++) {
+    const s = 17 * k * (0.75 + rand() * 0.5);
+    const x = rand() * width;
+    const y = rand() * height;
+    const ang = Math.atan2(y - cy, x - cx);
+    const edge = 1 + 0.06 * Math.sin(ang * 5 + 1) + 0.04 * Math.sin(ang * 9);
+    if (((x - cx) / r) ** 2 + ((y - cy) / (r * 1.05)) ** 2 > edge * edge) continue;
+    if (out.every((o) => (o.x - x) ** 2 + (o.y - y) ** 2 > ((o.s + s) * 0.6) ** 2)) {
+      out.push({ x, y, s, a: rand() * Math.PI, kind: kinds[Math.floor(rand() * kinds.length)] });
+    }
+  }
+  return out;
+}
+
+/** A blob scribbled in with one pen stroke (or a few), as points x, y, pressure. */
+function blobStrokes(b: Blob, seed: number): number[][] {
+  const q = rng(seed);
+  const pts: number[][] = [[]];
+  const add = (x: number, y: number) => pts[pts.length - 1].push(x, y, 0.5);
+  const lift = () => pts.push([]);
+  const along = (u: number, v: number, a = b.a) => add(b.x + u * Math.cos(a) - v * Math.sin(a), b.y + u * Math.sin(a) + v * Math.cos(a));
+  switch (b.kind) {
+    case 'loop':
+      for (let t = 0; t < Math.PI * 2 * 3.2; t += 0.25) {
+        const rad = b.s * (0.82 - (t / (Math.PI * 2 * 3.2)) * 0.55) + (q() - 0.5) * 3;
+        add(b.x + Math.cos(t) * rad, b.y + Math.sin(t) * rad * 0.92);
+      }
+      break;
+    case 'swirl':
+      for (let t = 0; t < Math.PI * 2 * 4.5; t += 0.3) {
+        const rad = b.s * 0.55 * (1 - t / (Math.PI * 2 * 5)) + (q() - 0.5) * 2;
+        add(b.x + Math.cos(t) * rad, b.y + Math.sin(t) * rad);
+      }
+      break;
+    case 'cross':
+      for (const da of [0, Math.PI / 2]) {
+        for (let i = 0; i <= 6; i++) along((i / 6 - 0.5) * b.s * 1.5, (i % 2 ? 1 : -1) * b.s * 0.65, b.a + da);
+        lift();
+      }
+      break;
+    case 'dabs':
+      for (let i = 0; i < 5; i++) {
+        const ox = b.x + (q() - 0.5) * b.s * 1.3;
+        const oy = b.y + (q() - 0.5) * b.s * 1.3;
+        const a2 = b.a + (q() - 0.5) * 0.6;
+        const l = b.s * 0.45;
+        add(ox - Math.cos(a2) * l, oy - Math.sin(a2) * l);
+        add(ox + Math.cos(a2) * l, oy + Math.sin(a2) * l);
+        lift();
+      }
+      break;
+    case 'wave':
+      for (let t = 0; t <= 1; t += 0.04) along((t - 0.5) * b.s * 1.6, Math.sin(t * Math.PI * 7) * b.s * 0.6);
+      break;
+    default:
+      for (let i = 0; i <= 8; i++) along((i / 8 - 0.5) * b.s * 1.7, (i % 2 ? 1 : -1) * b.s * 0.7 + (q() - 0.5) * 5);
+  }
+  return pts.filter((p) => p.length);
+}
+
+/** Point tests for the score, a band around it (kept free of noise) and the smiley. */
+function masks(score: string, width: number) {
+  const { k, cx, cy, height } = frame(width);
+  const W = Math.ceil(width);
+  const H = Math.ceil(height);
+  const make = (draw: (x: CanvasRenderingContext2D) => void) => {
+    const c = document.createElement('canvas');
+    c.width = W;
+    c.height = H;
+    const x = c.getContext('2d', { willReadFrequently: true });
+    if (!x) return () => false;
+    draw(x);
+    const d = x.getImageData(0, 0, W, H).data;
+    return (px: number, py: number) => px >= 0 && py >= 0 && px < W && py < H && d[((py | 0) * W + (px | 0)) * 4 + 3] > 100;
+  };
+  const drawScore = (x: CanvasRenderingContext2D, pen: number) => {
+    const chars = [...score];
+    const h = 330 * k;
+    const sk = h / 160;
+    const w = 100 * sk;
+    const gap = 8 * k;
+    const total = chars.length * w + (chars.length - 1) * gap;
+    const scale = Math.min(1, (300 * k) / total);
+    x.lineCap = 'round';
+    x.lineJoin = 'round';
+    chars.forEach((ch, i) => {
+      x.save();
+      x.translate(cx - (total * scale) / 2 + i * (w + gap) * scale, cy - (h * scale) / 2 + 6 * k);
+      x.scale(sk * scale, sk * scale);
+      x.lineWidth = pen / (sk * scale);
+      x.stroke(new Path2D(SKELETON[ch] ?? ''));
+      x.restore();
+    });
+  };
+  const inScore = make((x) => drawScore(x, 40 * k));
+  const nearScore = make((x) => drawScore(x, 74 * k));
+  const inSmile = make((x) => {
+    x.beginPath();
+    x.ellipse(cx - 66 * k, cy - 60 * k, 34 * k, 50 * k, 0, 0, Math.PI * 2);
+    x.fill();
+    x.beginPath();
+    x.ellipse(cx + 66 * k, cy - 60 * k, 34 * k, 50 * k, 0, 0, Math.PI * 2);
+    x.fill();
+    x.lineWidth = 50 * k;
+    x.lineCap = 'round';
+    x.beginPath();
+    x.arc(cx, cy - 20 * k, 118 * k, 0.2 * Math.PI, 0.8 * Math.PI);
+    x.stroke();
+  });
+  return { inScore, nearScore, inSmile };
+}
+
+/** Colours of image 2 for `score`, one per blob. */
+function revealColours(bs: Blob[], score: string, width: number, seed: number): string[] {
+  const { inScore, nearScore, inSmile } = masks(score, width);
+  const rand = rng(seed + 101);
+  const pick = (a: string[]) => a[Math.floor(rand() * a.length)];
+  const hit = (m: (x: number, y: number) => boolean, b: Blob) => {
+    let n = 0;
+    for (const [dx, dy] of [[0, 0], [0.4, 0], [-0.4, 0], [0, 0.4], [0, -0.4]]) if (m(b.x + dx * b.s, b.y + dy * b.s)) n++;
+    return n >= 3;
+  };
+  return bs.map((b) => {
+    const s = hit(inScore, b);
+    const m = hit(inSmile, b);
+    if (!s && !m && !hit(nearScore, b)) {
+      const z = rand();
+      if (z < NOISE * 0.45) return pick(SCORE);
+      if (z < NOISE * 0.9) return pick(SMILE);
+      if (z < NOISE) return pick(BOTH);
+    }
+    return pick(s && m ? BOTH : s ? SCORE : m ? SMILE : NONE);
+  });
+}
+
+/** Image 1: image 2's colours shuffled; most of those that go dark under blue are swapped out. */
+function plainColours(reveal: string[], seed: number): string[] {
+  const rand = rng(seed + 202);
+  const out = reveal.slice();
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  const safe = SCORE.concat(NONE);
+  return out.map((c) => ((SMILE.includes(c) || BOTH.includes(c)) && rand() > KEEP_DARK ? safe[Math.floor(rand() * safe.length)] : c));
+}
+
+export interface ScribbleState {
+  seed: number;
+  /** The score image 2 shows, or null while image 1 is shown. */
+  shown: string | null;
+}
+
+/** The scribble drawing: image 1 (shown null) or image 2 for `shown`. */
+export function scribbleDrawing(seed: number, width: number, shown: string | null, id = uid()): DrawingBlock | null {
+  const bs = blobs(seed, width);
+  // Image 1 takes its colour mix from a typical reveal (a 7) whatever is put in later.
+  const reveal = revealColours(bs, shown ?? '7', width, seed);
+  const colours = shown === null ? plainColours(reveal, seed) : reveal;
+  const strokes: Stroke[] = [];
+  bs.forEach((b, i) => {
+    for (const points of blobStrokes(b, seed * 31 + i)) strokes.push({ tool: 'pen', color: colours[i], width: b.s * 0.34, points });
+  });
+  const out = exportDrawing(strokes, width, false);
+  if (!out) return null;
+  return { id, type: 'drawing', strokes, canvasWidth: width, fullCanvas: true, scribble: { seed, shown }, ...out };
+}
+
+/** The template: a title and the scribble patch. */
+export function scribbleNoteBlocks(width: number): Block[] {
+  const d = scribbleDrawing(Math.floor(Math.random() * 1e9), width, null);
+  return [{ id: uid(), type: 'text', text: 'New Note' }, ...(d ? [d] : []), { id: uid(), type: 'text', text: '' }];
+}
+
+const SWITCH_KEY = 'fake-note:scribble-switch';
+/** How image 1 turns into image 2: at once, or fading over a second. */
+export type ScribbleSwitch = 'cut' | 'fade';
+export function getScribbleSwitch(): ScribbleSwitch {
+  try {
+    return localStorage.getItem(SWITCH_KEY) === 'fade' ? 'fade' : 'cut';
+  } catch {
+    return 'cut';
+  }
+}
+export function setScribbleSwitch(v: ScribbleSwitch) {
+  try {
+    localStorage.setItem(SWITCH_KEY, v);
+  } catch {
+    /* private mode: this session only */
+  }
+}

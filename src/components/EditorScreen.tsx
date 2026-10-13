@@ -38,6 +38,7 @@ import { COUNTRY_CODES } from '../lib/countryCodes';
 import { flipbookNoteBlocks, getFlipResult, getRevealMode, setFlipResult, setRevealMode, type RevealMode } from '../lib/flipbook';
 import Flipbook from './Flipbook';
 import Plate from './Plate';
+import { getScribbleSwitch, scribbleDrawing, scribbleNoteBlocks, setScribbleSwitch } from '../lib/scribble';
 import { getPlateInput, plateAnswer, plateDrawing, plateNoteBlocks, plateRowsFor, setPlateInput, withPlateTail } from '../lib/plate';
 import { SHOPPING_LIST, getP11NoteId, getP11Result, setP11FeedbackId, setP11Note, setP11Result, withAnswer } from '../lib/predict11';
 import { activeTemplate, findTemplateNote, matchForcedItem, templateBlocks, templateLines } from '../lib/magic';
@@ -609,6 +610,11 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
 
   /** The secret 1–9 keypad: a country name in Country mode, otherwise the number trick. */
   const onPicked = (n: number) => {
+    if (scribbleIndex() >= 0) {
+      setPicker(false);
+      finishScribble(n);
+      return;
+    }
     if (plateHere()) {
       setPicker(false);
       finishPlate(n);
@@ -699,6 +705,10 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
 
   const startMotion = () => {
     if (motionListening) return;
+    if (scribbleIndex() >= 0) {
+      startScribbleMotion();
+      return;
+    }
     if (plateHere()) {
       startPlateMotion();
       return;
@@ -905,6 +915,54 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // ----- scribble note: one digit in (motion or keypad), then image 1 turns into image 2 -----
+
+  const scribbleIndex = () => blocksRef.current.findIndex((b) => b.type === 'drawing' && !!b.scribble);
+  /** The image the scribble showed just before a fade, laid over the new one while it fades out. */
+  const [scribbleFade, setScribbleFade] = useState<{ id: string; src: string; key: number } | null>(null);
+  const scribbleTimer = useRef(0);
+  useEffect(() => () => window.clearTimeout(scribbleTimer.current), []);
+  const changeScribble = (shown: string | null, seed?: number) => {
+    const bs = blocksRef.current;
+    const i = scribbleIndex();
+    const b = bs[i];
+    if (!b || b.type !== 'drawing' || !b.scribble) return;
+    const next = scribbleDrawing(seed ?? b.scribble.seed, b.canvasWidth, shown, b.id);
+    if (!next) return;
+    if (shown !== null && getScribbleSwitch() === 'fade') setScribbleFade({ id: b.id, src: b.src, key: Date.now() });
+    actions.setBlocks(note.id, bs.map((x, j) => (j === i ? next : x)), false); // no date change
+  };
+  /** The score is in: two seconds later the patch switches to image 2. */
+  const finishScribble = (n: number) => {
+    window.clearTimeout(scribbleTimer.current);
+    scribbleTimer.current = window.setTimeout(() => changeScribble(String(n)), 2000);
+  };
+  const startScribbleMotion = () => {
+    (document.activeElement as HTMLElement | null)?.blur();
+    stopMotion.current?.();
+    setMotionListening(true);
+    stopMotion.current = listenForDigits(
+      1,
+      ([d]) => {
+        stopMotion.current = null;
+        setMotionListening(false);
+        setMotionStatus(null);
+        nav.setMotionInput(false); // one use, then off
+        finishScribble(d);
+      },
+      setMotionStatus,
+    );
+  };
+  // Opening the note again after a reveal starts from a fresh image 1.
+  const scribbleOpened = useRef(false);
+  useEffect(() => {
+    if (scribbleOpened.current) return;
+    scribbleOpened.current = true;
+    const b = blocks.find((x) => x.type === 'drawing' && x.scribble);
+    if (b && b.type === 'drawing' && b.scribble?.shown != null) changeScribble(null, Math.floor(Math.random() * 1e9));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // ----- filter note, input in the note: the number goes in here, by motion or the keypad -----
 
   const blocksRef = useRef(blocks);
@@ -1047,6 +1105,16 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
               liftBoostItem(),
               plateInputItem(),
               {
+                label: 'Scribble Switch',
+                detail: getScribbleSwitch() === 'fade' ? 'Fade · over one second' : 'Cut · at once',
+                submenu: [
+                  [
+                    { label: 'Cut', detail: 'Image 2 appears at once', checked: getScribbleSwitch() === 'cut', onSelect: () => setScribbleSwitch('cut') },
+                    { label: 'Fade', detail: 'Image 1 fades into image 2 over a second', checked: getScribbleSwitch() === 'fade', onSelect: () => setScribbleSwitch('fade') },
+                  ],
+                ],
+              },
+              {
                 label: 'Motion Debug',
                 detail: motionDebug ? 'On · faint status at the top' : 'Off',
                 checked: motionDebug,
@@ -1063,6 +1131,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
             [
               { label: 'New 11 Note', detail: 'Two lines (ll); the answer waits one screen below', onSelect: newElevenNote },
               { label: 'New Filter Note', detail: 'Red / blue cellophane shows the number', onSelect: newPlateNote },
+              { label: 'New Scribble Note', detail: 'One digit in; red shows the score, blue a smiley', onSelect: newScribbleNote },
               {
                 label: 'New Shopping List',
                 detail: 'Its apples / eggs show what “Notes” read (for the 11 and filter notes)',
@@ -1215,6 +1284,13 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
     const at = Date.now() - (3 + Math.random() * 3) * 86_400_000;
     actions.createNote(note.folderId, flipbookNoteBlocks(), at);
     overlay.toast('Flipbook note created');
+  };
+
+  /** Creates the scribble template note (backdated like the others). */
+  const newScribbleNote = () => {
+    const at = Date.now() - (3 + Math.random() * 3) * 86_400_000;
+    actions.createNote(note.folderId, scribbleNoteBlocks(window.innerWidth), at);
+    overlay.toast('Scribble note created');
   };
 
   /** Creates the filter template note: its hidden number is what “Notes” reads on the list (else neutral). */
@@ -1544,6 +1620,15 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
             if (!isLine(b)) {
               return (
                 <div key={b.id} className={`block media ${b.type}`} onClick={() => void mediaTap(i)}>
+                  {scribbleFade?.id === b.id && (
+                    <img
+                      key={scribbleFade.key}
+                      src={scribbleFade.src}
+                      alt=""
+                      className="ink scribble-fade"
+                      onAnimationEnd={() => setScribbleFade(null)}
+                    />
+                  )}
                   <img
                     src={b.src}
                     alt=""
@@ -1655,7 +1740,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
           onNext={(title, items, sep) => void finishTemplate(title, items, sep)}
         />
       )}
-      {picker && <MagicPicker onDone={onPicked} onCancel={() => setPicker(false)} />}
+      {picker && <MagicPicker onDone={onPicked} onCancel={() => setPicker(false)} single={scribbleIndex() >= 0} />}
       {drawing && (
         <DrawingEditor
           initial={drawing.block}
