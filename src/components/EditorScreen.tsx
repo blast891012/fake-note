@@ -1101,6 +1101,20 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
   centredReelRef.current = centredReel;
   const armReelRestRef = useRef(armReelRest);
   armReelRestRef.current = armReelRest;
+  // Opening starts over: an image already on screen that the last show changed goes back to
+  // image 1 before the note is first painted (the ones off screen follow, one at a time).
+  useLayoutEffect(() => {
+    if (!isReel) return;
+    const bs = blocksRef.current;
+    let changed = false;
+    const next = bs.map((b) => {
+      if (b.type !== 'drawing' || !b.scribble?.reel || reelState(b) === 'plain' || !onScreen(b.id)) return b;
+      changed = true;
+      return reelDrawing(b, 'plain', 0) ?? b;
+    });
+    if (changed) actions.setBlocks(note.id, next, false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isReel]);
   useEffect(() => {
     if (!isReel) return;
     const r = reel.current;
@@ -1108,7 +1122,6 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
     r.chosen = null;
     r.left = false;
     r.back = false;
-    // Opening starts over: whatever the last show left goes back to image 1 (off screen first).
     pumpReelRef.current();
     const first = (e: PointerEvent) => {
       const area = scrollRef.current?.getBoundingClientRect();
