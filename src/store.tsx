@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useReducer, useRef, type ReactNod
 import { get, set } from 'idb-keyval';
 import { DEFAULT_FOLDER_ID, type AppData, type Block, type Folder, type ForceTemplate, type Note, type Settings } from './types';
 import { seedData } from './lib/seed';
+import { slimReelNote } from './lib/scribble';
 import { uid } from './lib/id';
 import { COUNTRY_NOTE_TITLE } from './lib/countries';
 import { BUILTIN_TEMPLATE_ID, builtinTemplate, countryNoteBlocks, findTemplateNote } from './lib/magic';
@@ -124,7 +125,7 @@ function normalize(raw: AppData | undefined): AppData {
   const folders = raw.folders.some((f) => f.id === DEFAULT_FOLDER_ID)
     ? raw.folders
     : [{ id: DEFAULT_FOLDER_ID, name: 'Notes', createdAt: 0 }, ...raw.folders];
-  const notes = fillCountryNote(raw.notes);
+  const notes = slimReels(fillCountryNote(raw.notes));
   // Saves from before templates existed only have the built-in 「國家」 list.
   let templates = raw.templates ?? [];
   if (!templates.some((t) => t.builtin)) {
@@ -140,6 +141,14 @@ function normalize(raw: AppData | undefined): AppData {
     folders,
     settings,
   };
+}
+
+/** Reel notes from before reel images were drawn on the spot (tens of megabytes each). */
+function slimReels(notes: Note[]): Note[] {
+  return notes.map((n) => {
+    const blocks = slimReelNote(n.blocks);
+    return blocks.some((b, i) => b !== n.blocks[i]) ? { ...n, blocks } : n;
+  });
 }
 
 /** Older saves have an empty 「國家」 note; give it the country list. */
