@@ -237,7 +237,7 @@ function masks(score: string, width: number, reel = false) {
 }
 
 /** Colours of image 2 for `score`, one per blob (without `smile`: the score alone, nothing under blue). */
-function revealColours(bs: Blob[], score: string, width: number, seed: number, reel = false, smile = true): string[] {
+function revealColours(bs: Blob[], score: string, width: number, seed: number, reel = false, smile = true, scored = true): string[] {
   const { inScore, nearScore, inSmile, inDecoy } = masks(score, width, reel);
   const rand = rng(seed + 101);
   const pick = (a: string[]) => a[Math.floor(rand() * a.length)];
@@ -247,8 +247,11 @@ function revealColours(bs: Blob[], score: string, width: number, seed: number, r
     return n >= 3;
   };
   return bs.map((b) => {
-    const s = hit(inScore, b);
+    const s = scored && hit(inScore, b);
     const m = smile && hit(inSmile, b);
+    // The smiley alone: under red it should look as busy as image 1, so scatter dark-under-red bits.
+    // (on the smiley too, in colours dark under both, so its shape leaves no gap under red).
+    if (!scored) return rand() < 0.3 ? pick(m ? BOTH : SCORE) : pick(m ? SMILE : NONE);
     if (s && !m && TRIAL.includes('b') && rand() < 0.28) return pick(NONE);
     if (!s && !m && !hit(nearScore, b) && hit(inDecoy, b)) return pick(SCORE);
     if (!s && !m && !hit(nearScore, b)) {
@@ -286,11 +289,11 @@ export function scribbleDrawing(
   shown: string | null,
   id = uid(),
   extra: Stroke[] = [],
-  reel?: { smile: boolean },
+  reel?: { smile: boolean; score?: boolean },
 ): DrawingBlock | null {
   const bs = blobs(seed, width, !!reel);
   // Image 1 takes its colour mix from a typical reveal (a 7) whatever is put in later.
-  const reveal = revealColours(bs, shown ?? '7', width, seed, !!reel, shown === null || !reel || reel.smile);
+  const reveal = revealColours(bs, shown ?? '7', width, seed, !!reel, shown === null || !reel || reel.smile, shown === null || reel?.score !== false);
   const colours = shown === null ? plainColours(reveal, seed) : reveal;
   const strokes: Stroke[] = [];
   bs.forEach((b, i) => {
@@ -300,7 +303,7 @@ export function scribbleDrawing(
   strokes.push(...extra);
   const out = exportDrawing(strokes, width, false);
   if (!out) return null;
-  return { id, type: 'drawing', strokes, canvasWidth: width, fullCanvas: true, scribble: { seed, shown, strokes: count, ...(reel && { reel: true, smile: reel.smile }) }, ...out };
+  return { id, type: 'drawing', strokes, canvasWidth: width, fullCanvas: true, scribble: { seed, shown, strokes: count, ...(reel && { reel: true, smile: reel.smile, ...(reel.score === false && { score: false }) }) }, ...out };
 }
 
 /**
@@ -319,17 +322,18 @@ export async function reelNoteBlocks(width: number): Promise<Block[]> {
   return out;
 }
 
-/** What a reel image shows: image 1, the score alone, or the score with the smiley. */
-export type ReelState = 'plain' | 'num' | 'full';
+/** What a reel image shows: image 1, the score alone, the score with the smiley, or the smiley alone. */
+export type ReelState = 'plain' | 'num' | 'full' | 'smile';
 export function reelState(b: DrawingBlock): ReelState {
   if (!b.scribble || b.scribble.shown == null) return 'plain';
+  if (b.scribble.score === false) return 'smile';
   return b.scribble.smile ? 'full' : 'num';
 }
 /** `b` redrawn to show `state` for `digit` (same blobs, whatever was drawn on it kept). */
 export function reelDrawing(b: DrawingBlock, state: ReelState, digit: number): DrawingBlock | null {
   if (!b.scribble) return null;
   const extra = b.strokes.slice(b.scribble.strokes ?? b.strokes.length);
-  return scribbleDrawing(b.scribble.seed, b.canvasWidth, state === 'plain' ? null : String(digit), b.id, extra, { smile: state === 'full' });
+  return scribbleDrawing(b.scribble.seed, b.canvasWidth, state === 'plain' ? null : String(digit), b.id, extra, { smile: state === 'full' || state === 'smile', score: state !== 'smile' });
 }
 
 const REEL_WAIT_KEY = 'fake-note:reel-wait';
