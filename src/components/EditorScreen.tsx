@@ -40,7 +40,6 @@ import Flipbook from './Flipbook';
 import Plate from './Plate';
 import {
   getReelWait,
-  getScribbleColours,
   getSmileWait,
   getScribbleSwitch,
   getScribbleWhen,
@@ -49,7 +48,6 @@ import {
   scribbleDrawing,
   scribbleNoteBlocks,
   setReelWait,
-  setScribbleColours,
   setSmileWait,
   setScribbleSwitch,
   setScribbleWhen,
@@ -1340,16 +1338,6 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
                 detail: `${getReelWait()} s on one image picks it`,
                 submenu: [
                   [2, 3, 4, 5].map((v) => ({ label: `${v} s`, checked: getReelWait() === v, onSelect: () => setReelWait(v) })),
-                ],
-              },
-              {
-                label: 'Filter Colours',
-                detail: getScribbleColours() === 'cyan' ? 'Cyan blue / orange red cellophane' : 'Deep blue / red cellophane',
-                submenu: [
-                  [
-                    { label: 'Deep', detail: 'Deep blue and red filters', checked: getScribbleColours() === 'deep', onSelect: () => setScribbleColours('deep') },
-                    { label: 'Cyan Blue', detail: 'A sky / cyan blue filter (passes green) and an orange-ish red', checked: getScribbleColours() === 'cyan', onSelect: () => setScribbleColours('cyan') },
-                  ],
                 ],
               },
               {

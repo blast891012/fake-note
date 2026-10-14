@@ -24,56 +24,15 @@ const SPARSE = TRIAL.includes('s');
 const LOOPS = SPARSE ? 2.2 : 3.2;
 const HATCH = SPARSE ? 5 : 8;
 /** Dark under red only: the score. */
-let SCORE: string[] = [];
+const SCORE = TRIAL.includes('v') ? ['#304ffe', '#3d5afe', '#2962ff', '#3c1fff', '#4a3aff'] : ['#2979ff', '#00b0ff', '#40c4ff', '#2962ff', '#00e5ff'];
 /** Dark under blue only: the smiley. */
-let SMILE: string[] = [];
+const SMILE = ['#ff1744', '#ff6d00', '#ffd600', '#ff3d00', '#ffab00'];
 /** Dark under both: where the score and the smiley meet. */
-let BOTH: string[] = [];
+const BOTH = ['#00c853', '#00a040', '#212121', '#2e7d32'];
 /** Vanishes under both. */
-let NONE: string[] = [];
-/**
- * Which cellophane the colours are made for. 'deep': deep blue / red that pass one primary each.
- * 'cyan': cyan-ish blue (passes green, blocks red) and orange-ish red (passes some green): pure
- * primaries with next to no green, so through the blue the score (no red) matches the background,
- * and through the red the smiley (no blue) does.
- */
-export type ScribbleColours = 'deep' | 'cyan';
-function applyColours(c: ScribbleColours) {
-  if (c === 'cyan') {
-    // Green stays near zero everywhere (both filters let some through), so red and blue alone
-    // carry the picture: the score lacks red, the smiley lacks blue.
-    // Blue is kept to a step of about 220 against 30, so the red filter's little blue leak shows
-    // next to no smiley, while through the blue it is still near black against the rest.
-    SCORE = ['#0000dc', '#1010d4', '#0018e4', '#1800d8', '#0810e0'];
-    SMILE = ['#ff001e', '#f01026', '#ff1816', '#e80026', '#ff101e'];
-    BOTH = ['#00001e', '#101026', '#180016', '#00101e'];
-    NONE = ['#ff00dc', '#f010d4', '#ff18e4', '#e800d8', '#ff10e0'];
-    return;
-  }
-  SCORE = TRIAL.includes('v') ? ['#304ffe', '#3d5afe', '#2962ff', '#3c1fff', '#4a3aff'] : ['#2979ff', '#00b0ff', '#40c4ff', '#2962ff', '#00e5ff'];
-  SMILE = ['#ff1744', '#ff6d00', '#ffd600', '#ff3d00', '#ffab00'];
-  BOTH = ['#00c853', '#00a040', '#212121', '#2e7d32'];
-  NONE = TRIAL.includes('v')
-    ? ['#ff40ff', '#ff80ff', '#ea80fc', '#ff66ff', '#f48fff', '#e040fb', '#f3b6ff', '#e8a6ff', '#f0b3ff']
-    : ['#ff40ff', '#ff80ff', '#ea80fc', '#ff66ff', '#f48fff', '#e040fb'];
-}
-const COLOURS_KEY = 'fake-note:scribble-colours';
-export function getScribbleColours(): ScribbleColours {
-  try {
-    return localStorage.getItem(COLOURS_KEY) === 'cyan' ? 'cyan' : 'deep';
-  } catch {
-    return 'deep';
-  }
-}
-export function setScribbleColours(v: ScribbleColours) {
-  try {
-    localStorage.setItem(COLOURS_KEY, v);
-  } catch {
-    /* private mode: this session only */
-  }
-  applyColours(v);
-}
-applyColours(getScribbleColours());
+const NONE = TRIAL.includes('v')
+  ? ['#ff40ff', '#ff80ff', '#ea80fc', '#ff66ff', '#f48fff', '#e040fb', '#f3b6ff', '#e8a6ff', '#f0b3ff']
+  : ['#ff40ff', '#ff80ff', '#ea80fc', '#ff66ff', '#f48fff', '#e040fb'];
 /** Background blobs that still take a score / smiley colour, so colour is spread over the whole patch. */
 const NOISE = 0.12;
 /** In image 1, the share of blue-filter-dark colours left in (the rest become harmless ones). */
