@@ -40,6 +40,7 @@ import Flipbook from './Flipbook';
 import Plate from './Plate';
 import {
   getReelWait,
+  getSmileWait,
   getScribbleSwitch,
   getScribbleWhen,
   drawReel,
@@ -47,6 +48,7 @@ import {
   scribbleDrawing,
   scribbleNoteBlocks,
   setReelWait,
+  setSmileWait,
   setScribbleSwitch,
   setScribbleWhen,
   type ReelState,
@@ -1016,7 +1018,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
   // redrawn with the score alone (dark under red, nothing under blue). Once the reel rests on one
   // image for a few seconds and that image has the score, it is the chosen one: the others go
   // back to image 1, and the chosen one gets the smiley as well once it is off screen. When the
-  // reel comes back to the chosen one (after leaving it), the others take the smiley alone, so
+  // reel comes back to the chosen one (after leaving it) and stays a moment, the others take the smiley alone, so
   // under blue every image smiles while under red only the chosen one has the score. Nothing is
   // ever redrawn while on screen. The images are drawn from their seeds on canvases, never
   // stored, so a swap costs no save and no render, and reopening starts from image 1.
@@ -1030,17 +1032,16 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
     back: false,
     rest: 0,
     pump: 0,
+    backTimer: 0,
     /** What each canvas shows now (missing: nothing drawn, the image is far from the screen). */
     drawn: new Map<string, ReelState>(),
   });
   const reelBlocks = () => blocksRef.current.filter((b): b is DrawingBlock => b.type === 'drawing' && !!b.scribble?.reel);
   const reelRect = (id: string) => reelCanvases.current.get(id)?.getBoundingClientRect();
-  /** Whether any of the image's scribbles can be seen (its white margins don't count). */
+  /** Whether any of the image can be seen (scribbles can reach its very top, so all of it counts). */
   const onScreen = (id: string) => {
     const r = reelRect(id);
-    if (!r) return false;
-    const k = r.width / 393;
-    return r.bottom - 16 * k > 0 && r.top + 18 * k < window.innerHeight;
+    return !!r && r.bottom > 0 && r.top < window.innerHeight;
   };
   const reelTarget = (b: DrawingBlock): ReelState => {
     const { digit, chosen, back } = reel.current;
@@ -1140,10 +1141,22 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
     window.addEventListener('pointerdown', first, true);
     const scroller = scrollRef.current;
     const onScroll = () => {
-      // The chosen image left the screen and has come back to the middle: time for the smileys.
+      // The chosen image left the screen and has come back to the middle: after it stays there a
+      // few seconds (not just passed on the way), the others take the smileys.
       if (r.chosen !== null && !r.back) {
-        if (!onScreenRef.current(r.chosen)) r.left = true;
-        else if (r.left && centredReelRef.current()?.id === r.chosen) r.back = true;
+        const chosen = r.chosen;
+        if (!onScreenRef.current(chosen)) r.left = true;
+        if (r.left && centredReelRef.current()?.id === chosen) {
+          r.backTimer ||= window.setTimeout(() => {
+            r.backTimer = 0;
+            if (centredReelRef.current()?.id !== chosen) return;
+            r.back = true;
+            pumpReelRef.current();
+          }, getSmileWait() * 1000);
+        } else {
+          window.clearTimeout(r.backTimer);
+          r.backTimer = 0;
+        }
       }
       armReelRestRef.current();
       pumpReelRef.current();
@@ -1154,6 +1167,8 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
       scroller?.removeEventListener('scroll', onScroll);
       window.clearTimeout(r.rest);
       window.clearTimeout(r.pump);
+      window.clearTimeout(r.backTimer);
+      r.backTimer = 0;
     };
   }, [isReel]);
 
@@ -1323,6 +1338,13 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
                 detail: `${getReelWait()} s on one image picks it`,
                 submenu: [
                   [2, 3, 4, 5].map((v) => ({ label: `${v} s`, checked: getReelWait() === v, onSelect: () => setReelWait(v) })),
+                ],
+              },
+              {
+                label: 'Reel Smiles',
+                detail: `${getSmileWait()} s back on the picked image, then all smile`,
+                submenu: [
+                  [1, 2, 3, 4, 5].map((v) => ({ label: `${v} s`, checked: getSmileWait() === v, onSelect: () => setSmileWait(v) })),
                 ],
               },
               {
