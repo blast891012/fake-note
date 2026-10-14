@@ -42,9 +42,8 @@ import {
   getReelWait,
   getScribbleSwitch,
   getScribbleWhen,
-  reelDrawing,
+  drawReel,
   reelNoteBlocks,
-  reelState,
   scribbleDrawing,
   scribbleNoteBlocks,
   setReelWait,
@@ -446,8 +445,6 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
 
   const mediaTap = async (i: number) => {
     if (Date.now() < noFocusUntil.current) return;
-    const tapped = blocks[i];
-    if (tapped.type === 'drawing' && tapped.scribble?.reel) return; // a reel image is only looked at
     if (plateListening.current) return; // reading the filter note: a tap must not open the plate for drawing
     const b = blocks[i];
     if (b.type === 'drawing') {
@@ -1021,22 +1018,27 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
   // back to image 1, and the chosen one gets the smiley as well once it is off screen. When the
   // reel comes back to the chosen one (after leaving it), the others take the smiley alone, so
   // under blue every image smiles while under red only the chosen one has the score. Nothing is
-  // ever redrawn while on screen.
+  // ever redrawn while on screen. The images are drawn from their seeds on canvases, never
+  // stored, so a swap costs no save and no render, and reopening starts from image 1.
 
   const isReel = blocks.some((b) => b.type === 'drawing' && b.scribble?.reel);
-  const reel = useRef<{ digit: number | null; chosen: string | null; left: boolean; back: boolean; busy: boolean; rest: number }>({
-    digit: null,
-    chosen: null,
+  const reelCanvases = useRef(new Map<string, HTMLCanvasElement>());
+  const reel = useRef({
+    digit: null as number | null,
+    chosen: null as string | null,
     left: false,
     back: false,
-    busy: false,
     rest: 0,
+    pump: 0,
+    /** What each canvas shows now (missing: nothing drawn, the image is far from the screen). */
+    drawn: new Map<string, ReelState>(),
   });
+  const reelBlocks = () => blocksRef.current.filter((b): b is DrawingBlock => b.type === 'drawing' && !!b.scribble?.reel);
+  const reelRect = (id: string) => reelCanvases.current.get(id)?.getBoundingClientRect();
   /** Whether any of the image's scribbles can be seen (its white margins don't count). */
   const onScreen = (id: string) => {
-    const el = mediaRefs.current.get(id);
-    if (!el) return false;
-    const r = el.getBoundingClientRect();
+    const r = reelRect(id);
+    if (!r) return false;
     const k = r.width / 393;
     return r.bottom - 16 * k > 0 && r.top + 18 * k < window.innerHeight;
   };
@@ -1047,42 +1049,52 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
     if (b.id === chosen) return 'full';
     return back ? 'smile' : 'plain';
   };
-  /** Redraws the off-screen images that are not what they should be, nearest first, one at a time. */
+  /**
+   * Keeps the canvases in step, nearest first, a few milliseconds at a time: an image coming near
+   * the screen is drawn as it should be, one off screen that should change is redrawn, and one far
+   * away is let go (so only a handful of canvases hold pixels).
+   */
   const pumpReel = () => {
     const r = reel.current;
-    if (r.busy) return;
-    const mid = window.innerHeight / 2;
-    const todo = blocksRef.current
-      .filter((b): b is DrawingBlock => b.type === 'drawing' && !!b.scribble?.reel)
-      .filter((b) => reelState(b) !== reelTarget(b) && !onScreen(b.id))
-      .map((b) => {
-        const rect = mediaRefs.current.get(b.id)?.getBoundingClientRect();
-        return { b, d: rect ? Math.abs((rect.top + rect.bottom) / 2 - mid) : 1e9 };
-      })
-      .sort((p, q) => p.d - q.d);
-    if (!todo.length) return;
-    r.busy = true;
-    window.setTimeout(() => {
-      const b = todo[0].b;
+    window.clearTimeout(r.pump);
+    const h = window.innerHeight;
+    const start = performance.now();
+    const items = reelBlocks()
+      .map((b) => ({ b, rect: reelRect(b.id) }))
+      .filter((x): x is { b: DrawingBlock; rect: DOMRect } => !!x.rect)
+      .sort((p, q) => Math.abs(p.rect.top + p.rect.bottom - h) - Math.abs(q.rect.top + q.rect.bottom - h));
+    for (const { b, rect } of items) {
+      const canvas = reelCanvases.current.get(b.id);
+      if (!canvas) continue;
+      const drawn = r.drawn.get(b.id);
+      if (rect.bottom < -1.5 * h || rect.top > 2.5 * h) {
+        if (drawn) {
+          canvas.width = 0;
+          canvas.height = 0;
+          r.drawn.delete(b.id);
+        }
+        continue;
+      }
       const want = reelTarget(b);
-      const next = reelDrawing(b, want, r.digit ?? 0);
-      // It may have scrolled into view meanwhile: then it waits for its next time off screen.
-      const bs = blocksRef.current;
-      if (next && !onScreen(b.id) && bs.some((x) => x.id === b.id)) actions.setBlocks(note.id, bs.map((x) => (x.id === b.id ? next : x)), false);
-      r.busy = false;
-      window.setTimeout(pumpReel, 30);
-    }, 0);
+      // Nothing drawn yet: draw it whatever, as it shows nothing. Otherwise only while off screen.
+      if (drawn === want || (drawn && onScreen(b.id))) continue;
+      if (performance.now() - start > 12) {
+        r.pump = window.setTimeout(() => pumpReelRef.current(), 16);
+        return;
+      }
+      drawReel(canvas, b, want, r.digit ?? 0);
+      r.drawn.set(b.id, want);
+    }
   };
   const pumpReelRef = useRef(pumpReel);
   pumpReelRef.current = pumpReel;
   /** The image across the middle of the screen. */
   const centredReel = () => {
     const mid = window.innerHeight / 2;
-    return blocksRef.current.find((b) => {
-      if (b.type !== 'drawing' || !b.scribble?.reel) return false;
-      const rect = mediaRefs.current.get(b.id)?.getBoundingClientRect();
+    return reelBlocks().find((b) => {
+      const rect = reelRect(b.id);
       return !!rect && rect.top <= mid && rect.bottom >= mid;
-    }) as DrawingBlock | undefined;
+    });
   };
   /** After a rest of a few seconds on an image that shows the score, it is the chosen one. */
   const armReelRest = () => {
@@ -1091,7 +1103,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
     if (r.digit === null || r.chosen !== null) return;
     r.rest = window.setTimeout(() => {
       const c = centredReel();
-      if (c && reelState(c) !== 'plain') r.chosen = c.id;
+      if (c && (r.drawn.get(c.id) ?? 'plain') !== 'plain') r.chosen = c.id;
       pumpReelRef.current();
     }, getReelWait() * 1000);
   };
@@ -1101,28 +1113,20 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
   centredReelRef.current = centredReel;
   const armReelRestRef = useRef(armReelRest);
   armReelRestRef.current = armReelRest;
-  // Opening starts over: an image already on screen that the last show changed goes back to
-  // image 1 before the note is first painted (the ones off screen follow, one at a time).
+  // Opening starts over from image 1: the images on screen are drawn before the first paint.
   useLayoutEffect(() => {
-    if (!isReel) return;
-    const bs = blocksRef.current;
-    let changed = false;
-    const next = bs.map((b) => {
-      if (b.type !== 'drawing' || !b.scribble?.reel || reelState(b) === 'plain' || !onScreen(b.id)) return b;
-      changed = true;
-      return reelDrawing(b, 'plain', 0) ?? b;
-    });
-    if (changed) actions.setBlocks(note.id, next, false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isReel]);
-  useEffect(() => {
     if (!isReel) return;
     const r = reel.current;
     r.digit = null;
     r.chosen = null;
     r.left = false;
     r.back = false;
+    r.drawn = new Map();
     pumpReelRef.current();
+  }, [isReel]);
+  useEffect(() => {
+    if (!isReel) return;
+    const r = reel.current;
     const first = (e: PointerEvent) => {
       const area = scrollRef.current?.getBoundingClientRect();
       if (!area || r.digit !== null) return;
@@ -1149,6 +1153,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
       window.removeEventListener('pointerdown', first, true);
       scroller?.removeEventListener('scroll', onScroll);
       window.clearTimeout(r.rest);
+      window.clearTimeout(r.pump);
     };
   }, [isReel]);
 
@@ -1836,9 +1841,25 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
                 </div>
               );
             }
+            if (b.type === 'drawing' && b.scribble?.reel) {
+              return (
+                <div key={b.id} className="block media drawing reel">
+                  <canvas
+                    ref={(el) => {
+                      if (el) reelCanvases.current.set(b.id, el);
+                      else reelCanvases.current.delete(b.id);
+                    }}
+                    className="ink"
+                    width={0}
+                    height={0}
+                    style={{ aspectRatio: `${b.width} / ${b.height}` }}
+                  />
+                </div>
+              );
+            }
             if (!isLine(b)) {
               return (
-                <div key={b.id} className={`block media ${b.type}${b.type === 'drawing' && b.scribble?.reel ? ' reel' : ''}`} onClick={() => void mediaTap(i)}>
+                <div key={b.id} className={`block media ${b.type}`} onClick={() => void mediaTap(i)}>
                   {scribbleFade?.id === b.id && (
                     <img
                       key={scribbleFade.key}

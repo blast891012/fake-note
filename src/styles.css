@@ -780,7 +780,9 @@ textarea {
   margin-left: -20px;
   margin-right: -20px;
 }
-.block.media.drawing img {
+.block.media.drawing img,
+.block.media.drawing canvas {
+  display: block;
   width: 100%;
   border-radius: 0;
 }
