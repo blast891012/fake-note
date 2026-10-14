@@ -465,3 +465,21 @@ export function getScribbleLayout(): 'face' | 'full' {
     return 'face';
   }
 }
+
+const SMILE_WAIT_KEY = 'fake-note:reel-smile-wait';
+/** Seconds the reel must stay back on the chosen image before the others take the smiley. */
+export function getSmileWait(): number {
+  try {
+    const v = Number(localStorage.getItem(SMILE_WAIT_KEY));
+    return v >= 1 && v <= 10 ? v : 2;
+  } catch {
+    return 2;
+  }
+}
+export function setSmileWait(v: number) {
+  try {
+    localStorage.setItem(SMILE_WAIT_KEY, String(v));
+  } catch {
+    /* private mode: this session only */
+  }
+}
