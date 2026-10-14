@@ -33,17 +33,21 @@ let BOTH: string[] = [];
 let NONE: string[] = [];
 /**
  * Which cellophane the colours are made for. 'deep': deep blue / red that pass one primary each.
- * 'cyan': cyan-ish blue (passes green, blocks red) and orange-ish red: through such blue only green
- * and blue count, so the score and the background share their green and blue and differ in red
- * alone, and the smiley is red (no green) so it goes black.
+ * 'cyan': cyan-ish blue (passes green, blocks red) and orange-ish red (passes some green): pure
+ * primaries with next to no green, so through the blue the score (no red) matches the background,
+ * and through the red the smiley (no blue) does.
  */
 export type ScribbleColours = 'deep' | 'cyan';
 function applyColours(c: ScribbleColours) {
   if (c === 'cyan') {
-    SCORE = ['#00ffff', '#00f0c0', '#00ff80', '#00e8ff', '#00ffd0'];
-    SMILE = ['#ff0000', '#ff0060', '#ff1830', '#ff0090', '#ff1000'];
-    BOTH = ['#0000ff', '#000060', '#1a1a1a', '#0010c0'];
-    NONE = ['#ffffff', '#fff0c0', '#ffff80', '#ffe8ff', '#ffffd0'];
+    // Green stays near zero everywhere (both filters let some through), so red and blue alone
+    // carry the picture: the score lacks red, the smiley lacks blue.
+    // Blue is kept to a step of about 220 against 30, so the red filter's little blue leak shows
+    // next to no smiley, while through the blue it is still near black against the rest.
+    SCORE = ['#0000dc', '#1010d4', '#0018e4', '#1800d8', '#0810e0'];
+    SMILE = ['#ff001e', '#f01026', '#ff1816', '#e80026', '#ff101e'];
+    BOTH = ['#00001e', '#101026', '#180016', '#00101e'];
+    NONE = ['#ff00dc', '#f010d4', '#ff18e4', '#e800d8', '#ff10e0'];
     return;
   }
   SCORE = TRIAL.includes('v') ? ['#304ffe', '#3d5afe', '#2962ff', '#3c1fff', '#4a3aff'] : ['#2979ff', '#00b0ff', '#40c4ff', '#2962ff', '#00e5ff'];
