@@ -24,15 +24,52 @@ const SPARSE = TRIAL.includes('s');
 const LOOPS = SPARSE ? 2.2 : 3.2;
 const HATCH = SPARSE ? 5 : 8;
 /** Dark under red only: the score. */
-const SCORE = TRIAL.includes('v') ? ['#304ffe', '#3d5afe', '#2962ff', '#3c1fff', '#4a3aff'] : ['#2979ff', '#00b0ff', '#40c4ff', '#2962ff', '#00e5ff'];
+let SCORE: string[] = [];
 /** Dark under blue only: the smiley. */
-const SMILE = ['#ff1744', '#ff6d00', '#ffd600', '#ff3d00', '#ffab00'];
+let SMILE: string[] = [];
 /** Dark under both: where the score and the smiley meet. */
-const BOTH = ['#00c853', '#00a040', '#212121', '#2e7d32'];
+let BOTH: string[] = [];
 /** Vanishes under both. */
-const NONE = TRIAL.includes('v')
-  ? ['#ff40ff', '#ff80ff', '#ea80fc', '#ff66ff', '#f48fff', '#e040fb', '#f3b6ff', '#e8a6ff', '#f0b3ff']
-  : ['#ff40ff', '#ff80ff', '#ea80fc', '#ff66ff', '#f48fff', '#e040fb'];
+let NONE: string[] = [];
+/**
+ * Which cellophane the colours are made for. 'deep': deep blue / red that pass one primary each.
+ * 'cyan': cyan-ish blue (passes green, blocks red) and orange-ish red: through such blue only green
+ * and blue count, so the score and the background share their green and blue and differ in red
+ * alone, and the smiley is red (no green) so it goes black.
+ */
+export type ScribbleColours = 'deep' | 'cyan';
+function applyColours(c: ScribbleColours) {
+  if (c === 'cyan') {
+    SCORE = ['#00ffff', '#00f0c0', '#00ff80', '#00e8ff', '#00ffd0'];
+    SMILE = ['#ff0000', '#ff0060', '#ff1830', '#ff0090', '#ff1000'];
+    BOTH = ['#0000ff', '#000060', '#1a1a1a', '#0010c0'];
+    NONE = ['#ffffff', '#fff0c0', '#ffff80', '#ffe8ff', '#ffffd0'];
+    return;
+  }
+  SCORE = TRIAL.includes('v') ? ['#304ffe', '#3d5afe', '#2962ff', '#3c1fff', '#4a3aff'] : ['#2979ff', '#00b0ff', '#40c4ff', '#2962ff', '#00e5ff'];
+  SMILE = ['#ff1744', '#ff6d00', '#ffd600', '#ff3d00', '#ffab00'];
+  BOTH = ['#00c853', '#00a040', '#212121', '#2e7d32'];
+  NONE = TRIAL.includes('v')
+    ? ['#ff40ff', '#ff80ff', '#ea80fc', '#ff66ff', '#f48fff', '#e040fb', '#f3b6ff', '#e8a6ff', '#f0b3ff']
+    : ['#ff40ff', '#ff80ff', '#ea80fc', '#ff66ff', '#f48fff', '#e040fb'];
+}
+const COLOURS_KEY = 'fake-note:scribble-colours';
+export function getScribbleColours(): ScribbleColours {
+  try {
+    return localStorage.getItem(COLOURS_KEY) === 'cyan' ? 'cyan' : 'deep';
+  } catch {
+    return 'deep';
+  }
+}
+export function setScribbleColours(v: ScribbleColours) {
+  try {
+    localStorage.setItem(COLOURS_KEY, v);
+  } catch {
+    /* private mode: this session only */
+  }
+  applyColours(v);
+}
+applyColours(getScribbleColours());
 /** Background blobs that still take a score / smiley colour, so colour is spread over the whole patch. */
 const NOISE = 0.12;
 /** In image 1, the share of blue-filter-dark colours left in (the rest become harmless ones). */
