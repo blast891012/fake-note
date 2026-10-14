@@ -1035,12 +1035,10 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
   });
   const reelBlocks = () => blocksRef.current.filter((b): b is DrawingBlock => b.type === 'drawing' && !!b.scribble?.reel);
   const reelRect = (id: string) => reelCanvases.current.get(id)?.getBoundingClientRect();
-  /** Whether any of the image's scribbles can be seen (its white margins don't count). */
+  /** Whether any of the image can be seen (scribbles can reach its very top, so all of it counts). */
   const onScreen = (id: string) => {
     const r = reelRect(id);
-    if (!r) return false;
-    const k = r.width / 393;
-    return r.bottom - 16 * k > 0 && r.top + 18 * k < window.innerHeight;
+    return !!r && r.bottom > 0 && r.top < window.innerHeight;
   };
   const reelTarget = (b: DrawingBlock): ReelState => {
     const { digit, chosen, back } = reel.current;
