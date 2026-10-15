@@ -63,7 +63,7 @@ function rng(seed: number) {
   };
 }
 
-type Kind = 'loop' | 'hatch' | 'cross' | 'swirl' | 'dabs' | 'wave';
+type Kind = 'loop' | 'hatch' | 'cross' | 'swirl' | 'dabs' | 'wave' | 'colour' | 'spiral' | 'cursive' | 'outline' | 'cancel';
 interface Blob {
   x: number;
   y: number;
@@ -108,7 +108,10 @@ function blobs(seed: number, width: number, reel = false): Blob[] {
 function makeBlobs(seed: number, width: number, reel: boolean): Blob[] {
   const { k, r, cx, cy, height, rect } = frame(width, reel);
   const rand = rng(seed);
-  const kinds: Kind[] = ['loop', 'loop', 'hatch', 'cross', 'swirl', 'dabs', 'wave'];
+  // A reel image mixes in a few more hand-drawn kinds, so it reads less like a field of dots.
+  const kinds: Kind[] = reel
+    ? ['loop', 'loop', 'hatch', 'cross', 'swirl', 'dabs', 'wave', 'colour', 'spiral', 'cursive', 'outline', 'cancel']
+    : ['loop', 'loop', 'hatch', 'cross', 'swirl', 'dabs', 'wave'];
   const out: Blob[] = [];
   for (let t = 0; t < 8000; t++) {
     const s = (SPARSE ? 22 : 17) * k * (0.75 + rand() * 0.5);
@@ -135,6 +138,14 @@ function blobStrokes(b: Blob, seed: number): number[][] {
   const add = (x: number, y: number) => pts[pts.length - 1].push(x, y, 0.5);
   const lift = () => pts.push([]);
   const along = (u: number, v: number, a = b.a) => add(b.x + u * Math.cos(a) - v * Math.sin(a), b.y + u * Math.sin(a) + v * Math.cos(a));
+  // The hand drifts smoothly (not point by point): a slow wobble added along the way, `t` being time.
+  const ph = [q() * 6, q() * 6, q() * 6, q() * 6];
+  const fr = [1.3 + q(), 2.1 + q() * 1.5];
+  const put = (u: number, v: number, t: number, amp: number) =>
+    along(
+      u + (Math.sin(t * fr[0] + ph[0]) + 0.5 * Math.sin(t * fr[1] + ph[1])) * b.s * amp,
+      v + (Math.sin(t * fr[0] * 0.9 + ph[2]) + 0.5 * Math.sin(t * fr[1] * 1.1 + ph[3])) * b.s * amp,
+    );
   switch (b.kind) {
     case 'loop':
       for (let t = 0; t < Math.PI * 2 * LOOPS; t += 0.25) {
@@ -168,6 +179,65 @@ function blobStrokes(b: Blob, seed: number): number[][] {
     case 'wave':
       for (let t = 0; t <= 1; t += 0.04) along((t - 0.5) * b.s * 1.6, Math.sin(t * Math.PI * 7) * b.s * 0.6);
       break;
+    case 'colour': {
+      // colouring a patch in: back and forth, rows of uneven length that drift
+      const rows = 6 + Math.floor(q() * 3);
+      let v = -b.s * 0.7;
+      for (let i = 0; i < rows; i++) {
+        const l = b.s * (0.55 + q() * 0.35);
+        const off = (q() - 0.5) * b.s * 0.25;
+        const dir = i % 2 ? 1 : -1;
+        for (let t = 0; t <= 1; t += 0.1) put(off + dir * (t - 0.5) * 2 * l, v + Math.sin(t * Math.PI) * b.s * 0.04, i + t, 0.08);
+        v += b.s * (1.4 / rows) * (0.8 + q() * 0.4);
+      }
+      break;
+    }
+    case 'spiral': {
+      // an off-centre spiral, uneven, flicking out at the end
+      const turns = 2.3 + q() * 1.2;
+      const ox = (q() - 0.5) * b.s * 0.2;
+      const oy = (q() - 0.5) * b.s * 0.2;
+      const p2 = q();
+      for (let t = 0; t <= turns * Math.PI * 2; t += 0.22) {
+        const rad = b.s * (0.15 + (0.7 * t) / (turns * Math.PI * 2)) * (1 + 0.12 * Math.sin(t * 1.7 + p2));
+        put(ox + Math.cos(t) * rad, oy + Math.sin(t) * rad * (0.8 + 0.15 * Math.sin(t * 0.5)), t * 0.3, 0.05);
+      }
+      break;
+    }
+    case 'cursive': {
+      // three joined loops, like a cursive ℓℓℓ
+      const p2 = q() * 3;
+      for (let t = 0; t <= 3 * Math.PI * 2; t += 0.15) {
+        const k = t / (3 * Math.PI * 2);
+        const rad = b.s * (0.42 + 0.08 * Math.sin(t * 0.37 + p2));
+        put((k - 0.5) * b.s * 1.5 - Math.cos(t) * rad * 0.7, -Math.sin(t) * rad * 1.1 + Math.sin(k * Math.PI) * b.s * 0.15, t * 0.1, 0.03);
+      }
+      break;
+    }
+    case 'outline': {
+      // a rough outline that doesn't quite close, then a few strokes to fill it
+      const p2 = q() * 6;
+      for (let t = 0; t <= Math.PI * 2 * 1.08; t += 0.18) {
+        const rad = b.s * 0.75 * (1 + 0.12 * Math.sin(t * 2 + p2) + 0.08 * Math.sin(t * 3));
+        put(Math.cos(t) * rad, Math.sin(t) * rad * 0.85, t * 0.4, 0.04);
+      }
+      lift();
+      for (let i = 0; i < 3; i++) {
+        for (let t = 0; t <= 1; t += 0.2) put((t - 0.5) * b.s * (1 - Math.abs(i - 1) * 0.3), (i - 1) * b.s * 0.35 + (t - 0.5) * b.s * 0.2, i + t, 0.04);
+        lift();
+      }
+      break;
+    }
+    case 'cancel': {
+      // crossing out quickly: long strokes with tight turns
+      const n = 5 + Math.floor(q() * 3);
+      for (let i = 0; i <= n; i++) {
+        const u = (i % 2 ? 1 : -1) * b.s * (0.75 + q() * 0.2);
+        put(u, (i / n - 0.5) * b.s * 0.9, i, 0.05);
+        if (i < n) put(u * 1.08, ((i + 0.5) / n - 0.5) * b.s * 0.9, i + 0.5, 0.05);
+      }
+      break;
+    }
     default:
       for (let i = 0; i <= HATCH; i++) along((i / HATCH - 0.5) * b.s * 1.7, (i % 2 ? 1 : -1) * b.s * 0.7 + (q() - 0.5) * 5);
   }
