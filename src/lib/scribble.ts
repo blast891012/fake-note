@@ -3,15 +3,15 @@
  * it hides nothing: a blue filter shows only a little scattered noise. After a score is put in,
  * it switches (a cut or a fade) to image 2, built on exactly the same blobs: through red
  * cellophane the score shows (blue / cyan / green digits go dark), through blue a smiley (red /
- * orange / yellow / green go dark). Image 1 uses image 2's own colours, shuffled over the blobs,
- * so the switch keeps the look.
+ * orange / yellow / green go dark). Both images share every blob and its background colour; only
+ * the score's and the smiley's blobs differ (see layerColours), so the switch keeps the look.
  */
 
 import type { Block, DrawingBlock, Stroke } from '../types';
 import { drawAll, exportDrawing } from './drawing';
 import { uid } from './id';
 
-/** TRIAL flags (localStorage fake-note:scribble-trial): d = decoy strokes, b = break the score up, v = violet blues. */
+/** TRIAL flags (localStorage fake-note:scribble-trial): b = break the score up, v = violet blues. */
 const TRIAL = (() => {
   try {
     return localStorage.getItem('fake-note:scribble-trial') ?? '';
@@ -33,10 +33,13 @@ const BOTH = ['#00c853', '#00a040', '#212121', '#2e7d32'];
 const NONE = TRIAL.includes('v')
   ? ['#ff40ff', '#ff80ff', '#ea80fc', '#ff66ff', '#f48fff', '#e040fb', '#f3b6ff', '#e8a6ff', '#f0b3ff']
   : ['#ff40ff', '#ff80ff', '#ea80fc', '#ff66ff', '#f48fff', '#e040fb'];
-/** Background blobs that still take a score / smiley colour, so colour is spread over the whole patch. */
-const NOISE = 0.12;
-/** In image 1, the share of blue-filter-dark colours left in (the rest become harmless ones). */
-const KEEP_DARK = 0.25;
+/**
+ * Background blobs that take a filter-dark colour anyway, so colour is spread over the whole patch:
+ * the share dark under red only, under both, and under blue only. The same blobs in every image.
+ */
+const RED_NOISE = 0.06;
+const BOTH_NOISE = 0.02;
+const BLUE_NOISE = 0.05;
 
 /** The score as thick pen strokes in a 100 × 160 box: even width, open counters. */
 const SKELETON: Record<string, string> = {
@@ -284,7 +287,6 @@ function makeMasks(score: string, width: number, reel: boolean) {
     });
   };
   const inScore = make((x) => drawScore(x, (TRIAL.includes('b') || SPARSE ? 56 : 40) * k));
-  const nearScore = make((x) => drawScore(x, 74 * k));
   const inSmile = make((x) => {
     // A reel image is a screen tall: its smiley is bolder and spreads down the taller face.
     const ey = reel ? Math.min(sy, 1.5) : fs;
@@ -305,67 +307,40 @@ function makeMasks(score: string, width: number, reel: boolean) {
     x.restore();
     x.stroke();
   });
-  // decoy strokes: short random lines, coloured like the score where they are clear of it
-  const drand = rng(score.charCodeAt(0) * 977 + width);
-  const inDecoy = make((x) => {
-    if (!TRIAL.includes('d')) return;
-    x.lineWidth = 34 * k;
-    x.lineCap = 'round';
-    for (let i = 0; i < 9; i++) {
-      const x0 = drand() * width;
-      const y0 = drand() * height;
-      const a = drand() * Math.PI;
-      const l = (60 + drand() * 70) * k;
-      x.beginPath();
-      x.moveTo(x0, y0);
-      x.quadraticCurveTo(x0 + Math.cos(a + 0.6) * l * 0.6, y0 + Math.sin(a + 0.6) * l * 0.6, x0 + Math.cos(a) * l, y0 + Math.sin(a) * l);
-      x.stroke();
-    }
-  });
-  return { inScore, nearScore, inSmile, inDecoy };
+  return { inScore, inSmile };
 }
 
-/** Colours of image 2 for `score`, one per blob (without `smile`: the score alone, nothing under blue). */
-function revealColours(bs: Blob[], score: string, width: number, seed: number, reel = false, smile = true, scored = true): string[] {
-  const { inScore, nearScore, inSmile, inDecoy } = masks(score, width, reel);
-  const rand = rng(seed + 101);
-  const pick = (a: string[]) => a[Math.floor(rand() * a.length)];
+/**
+ * Colours, one per blob, in layers. Every blob has its own background colour, the same in every
+ * image: mostly one that vanishes under both filters, with a little that goes dark under red, under
+ * blue or under both, spread evenly. The score then makes its blobs dark under red as well, and the
+ * smiley makes its blobs dark under blue as well, each keeping whatever the blob already was under
+ * the other filter. So between any two images (image 1, the score, the smiley, both) only the
+ * score's and the smiley's own blobs change, and through each filter all else stays exactly the same.
+ */
+function layerColours(bs: Blob[], score: string | null, smile: boolean, width: number, seed: number, reel: boolean): string[] {
+  const { inScore, inSmile } = masks(score ?? '7', width, reel);
   const hit = (m: (x: number, y: number) => boolean, b: Blob) => {
     let n = 0;
     for (const [dx, dy] of [[0, 0], [0.4, 0], [-0.4, 0], [0, 0.4], [0, -0.4]]) if (m(b.x + dx * b.s, b.y + dy * b.s)) n++;
     return n >= 3;
   };
-  return bs.map((b) => {
-    const s = scored && hit(inScore, b);
-    const m = smile && hit(inSmile, b);
-    // The smiley alone: under red it should look as busy as image 1, so scatter dark-under-red bits.
-    // (on the smiley too, in colours dark under both, so its shape leaves no gap under red).
-    if (!scored) return rand() < 0.3 ? pick(m ? BOTH : SCORE) : pick(m ? SMILE : NONE);
-    if (s && !m && TRIAL.includes('b') && rand() < 0.28) return pick(NONE);
-    if (!s && !m && !hit(nearScore, b) && hit(inDecoy, b)) return pick(SCORE);
-    if (!s && !m && !hit(nearScore, b)) {
-      const z = rand();
-      // A reel image keeps blue-filter noise out, so its smiley stands alone.
-      if (reel && z < NOISE * 0.45) return pick(SCORE);
-      if (reel) return pick(NONE);
-      if (z < NOISE * 0.45) return pick(SCORE);
-      if (z < NOISE * 0.9) return pick(SMILE);
-      if (z < NOISE) return pick(BOTH);
-    }
-    return pick(s && m ? BOTH : s ? SCORE : m ? SMILE : NONE);
+  return bs.map((b, i) => {
+    // per blob, so a blob's choices don't depend on what the others are
+    const rand = rng(seed * 7 + i * 131 + 17);
+    const z = rand();
+    const pick = (a: string[]) => a[Math.floor(rand() * a.length)];
+    const scorePick = pick(SCORE);
+    const smilePick = pick(SMILE);
+    const bothPick = pick(BOTH);
+    const nonePick = pick(NONE);
+    const broken = TRIAL.includes('b') && rand() < 0.28;
+    let darkRed = z < RED_NOISE + BOTH_NOISE;
+    let darkBlue = z >= RED_NOISE && z < RED_NOISE + BOTH_NOISE + BLUE_NOISE;
+    if (score !== null && !broken && hit(inScore, b)) darkRed = true;
+    if (smile && hit(inSmile, b)) darkBlue = true;
+    return darkRed && darkBlue ? bothPick : darkRed ? scorePick : darkBlue ? smilePick : nonePick;
   });
-}
-
-/** Image 1: image 2's colours shuffled; most of those that go dark under blue are swapped out. */
-function plainColours(reveal: string[], seed: number): string[] {
-  const rand = rng(seed + 202);
-  const out = reveal.slice();
-  for (let i = out.length - 1; i > 0; i--) {
-    const j = Math.floor(rand() * (i + 1));
-    [out[i], out[j]] = [out[j], out[i]];
-  }
-  const safe = SCORE.concat(NONE);
-  return out.map((c) => ((SMILE.includes(c) || BOTH.includes(c)) && rand() > KEEP_DARK ? safe[Math.floor(rand() * safe.length)] : c));
 }
 
 /**
@@ -391,9 +366,10 @@ export function scribbleDrawing(
 /** The patch's own pen strokes (see scribbleDrawing). */
 function scribbleStrokes(seed: number, width: number, shown: string | null, reel?: { smile: boolean; score?: boolean }): Stroke[] {
   const bs = blobs(seed, width, !!reel);
-  // Image 1 takes its colour mix from a typical reveal (a 7) whatever is put in later.
-  const reveal = revealColours(bs, shown ?? '7', width, seed, !!reel, shown === null || !reel || reel.smile, shown === null || reel?.score !== false);
-  const colours = shown === null ? plainColours(reveal, seed) : reveal;
+  // Image 1 has neither; the scribble note's image 2 both; a reel image what its state says.
+  const scored = shown !== null && reel?.score !== false;
+  const smiled = shown !== null && (!reel || reel.smile);
+  const colours = layerColours(bs, scored ? shown : null, smiled, width, seed, !!reel);
   const strokes: Stroke[] = [];
   bs.forEach((b, i) => {
     for (const points of blobStrokes(b, seed * 31 + i)) strokes.push({ tool: 'pen', color: colours[i], width: b.s * (SPARSE ? 0.42 : 0.34), points });
