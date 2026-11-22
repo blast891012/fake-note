@@ -37,6 +37,8 @@ import {
   setFlipOrder,
   getFlipSwap,
   setFlipSwap,
+  getFlipSwapEnds,
+  setFlipSwapEnds,
   getFlipTrigger,
   setFlipTrigger,
   FLIP_TRIGGERS,
@@ -895,6 +897,30 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
       );
       return;
     }
+    if (mode === 'fliponly') {
+      // Just a flip, over the left, right, top or bottom edge (Flip Trigger sets when it counts):
+      // the drawing made for that way (1 left, 2 right, 3 forward, 4 back). A flip toward a way
+      // with nothing drawn is ignored.
+      const drawings = data.settings.flipOnlyDrawings ?? {};
+      const codes: Record<string, number> = { left: 1, right: 2, forward: 3, back: 4 };
+      if (![1, 2, 3, 4].some((c) => hasInk(drawings[c]))) {
+        setMotionListening(false);
+        overlay.toast('Draw something in Flip Only Drawings first');
+        return;
+      }
+      const stopFlip = watchFlip((side) => {
+        const d = drawings[codes[side]];
+        if (!hasInk(d)) return;
+        stopFlip();
+        stopMotion.current = null;
+        setMotionListening(false);
+        setMotionStatus(null);
+        nav.setMotionInput(false); // one use, then off
+        revealCustomRef.current(d);
+      }, true);
+      stopMotion.current = stopFlip;
+      return;
+    }
     if (mode === 'flip') {
       // A flip (face down to face up over the left or right edge, or none) and a slide, then the
       // drawing for them (flip × 10 + slide; flip 0 none, 1 left, 2 right). Nothing shows before.
@@ -1588,6 +1614,12 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
                       checked: getFlipSwap(),
                       onSelect: () => setFlipSwap(!getFlipSwap()),
                     },
+                    {
+                      label: 'Swap Forward / Back',
+                      detail: 'Flip Only: if forward and back flips read the wrong way round',
+                      checked: getFlipSwapEnds(),
+                      onSelect: () => setFlipSwapEnds(!getFlipSwapEnds()),
+                    },
                   ],
                 ],
               },
@@ -1734,6 +1766,8 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
                     ? 'Custom ×2 · your drawing for the two moves'
                     : current === 'flip'
                       ? 'Flip + Slide · your drawing for the flip and the slide'
+                      : current === 'fliponly'
+                        ? 'Flip Only · your drawing for the flip'
                       : 'Number · two digits',
       submenu: [
         [
@@ -1760,6 +1794,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
           { label: 'Custom', detail: 'One move draws what you drew for it', checked: current === 'custom', onSelect: pick('custom') },
           { label: 'Custom ×2', detail: 'Two moves, then what you drew for the pair', checked: current === 'custom2', onSelect: pick('custom2') },
           { label: 'Flip + Slide', detail: 'A flip (left / right / none) and a slide, then what you drew', checked: current === 'flip', onSelect: pick('flip') },
+          { label: 'Flip Only', detail: 'Just a flip, left / right / forward / back, then what you drew for it', checked: current === 'fliponly', onSelect: pick('fliponly') },
         ],
         [
           {
@@ -1771,6 +1806,11 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
             label: 'Motion Drawings ×2',
             detail: `${Object.values(data.settings.motionDrawings2 ?? {}).filter((d) => hasInk(d)).length} of 81 drawn · for Custom ×2`,
             onSelect: () => setMotionDrawingsOpen('pairs'),
+          },
+          {
+            label: 'Flip Only Drawings',
+            detail: `${[1, 2, 3, 4].filter((c) => hasInk(data.settings.flipOnlyDrawings?.[c])).length} of 4 drawn · for Flip Only`,
+            onSelect: () => setMotionDrawingsOpen('fliponly'),
           },
           {
             label: 'Drawing Reveal',

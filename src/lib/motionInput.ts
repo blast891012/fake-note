@@ -56,14 +56,15 @@ export function setMotionThreshold(value: number) {
  * as the country's name (the 1–9 keypad also uses this mode) · custom: one move, which writes
  * the drawing made for that direction (Motion Drawings) · custom2: two moves, then the drawing
  * made for that pair · flip: a flip (left, right, or none) and a slide, in the order Flip Order
- * says, then the drawing made for them (Flip Drawings).
+ * says, then the drawing made for them (Flip Drawings) · fliponly: just a flip, left or right,
+ * then the drawing made for it (Flip Only Drawings).
  */
-export type MotionMode = 'number' | 'impossible' | 'grid' | 'card' | 'country' | 'custom' | 'custom2' | 'flip';
+export type MotionMode = 'number' | 'impossible' | 'grid' | 'card' | 'country' | 'custom' | 'custom2' | 'flip' | 'fliponly';
 const MODE_KEY = 'fake-note:motion-mode';
 
 export function getMotionMode(): MotionMode {
   const mode = load<MotionMode>(MODE_KEY, 'number');
-  return mode === 'card' || mode === 'impossible' || mode === 'grid' || mode === 'country' || mode === 'custom' || mode === 'custom2' || mode === 'flip' ? mode : 'number';
+  return mode === 'card' || mode === 'impossible' || mode === 'grid' || mode === 'country' || mode === 'custom' || mode === 'custom2' || mode === 'flip' || mode === 'fliponly' ? mode : 'number';
 }
 
 export function setMotionMode(mode: MotionMode) {
@@ -265,6 +266,18 @@ export function setFlipOrder(v: FlipOrder) {
     /* private mode: not saved */
   }
 }
+const FLIP_SWAP_ENDS_KEY = 'fake-note:flip-swap-ends';
+/** Flip Only: read forward and back flips the other way round. */
+export function getFlipSwapEnds(): boolean {
+  return load<boolean>(FLIP_SWAP_ENDS_KEY, false) === true;
+}
+export function setFlipSwapEnds(v: boolean) {
+  try {
+    localStorage.setItem(FLIP_SWAP_ENDS_KEY, JSON.stringify(v));
+  } catch {
+    /* private mode: not saved */
+  }
+}
 const FLIP_SWAP_KEY = 'fake-note:flip-swap';
 /** Flip + Slide mode: read left and right flips the other way round. */
 export function getFlipSwap(): boolean {
@@ -277,6 +290,9 @@ export function setFlipSwap(v: boolean) {
     /* private mode: not saved */
   }
 }
+
+/** Which way a flip went: over the left or right edge, or (Flip Only) forward or back. */
+export type FlipSide = 'left' | 'right' | 'forward' | 'back';
 
 /** Gravity (m/s²) along an axis that counts as lying on it, or standing on an edge. */
 const FLIP_FLAT = 7;
@@ -314,8 +330,12 @@ export function setFlipTrigger(v: number) {
  * left or right edge past that angle (still from face down, and leaning over a side rather than
  * the top or bottom), whether or not it goes on to face up. It must lie face down again before
  * the next one counts.
+ *
+ * With `fourWay` (Flip Only), flips over the top or bottom edge count too: forward when the
+ * bottom (near) edge leaves the table first and the phone tips away from you (gravity toward
+ * device +y), back when the top edge does and it tips toward you.
  */
-export function watchFlip(onFlip: (side: 'left' | 'right') => void): () => void {
+export function watchFlip(onFlip: (side: FlipSide) => void, fourWay = false): () => void {
   const trigger = getFlipTrigger();
   let state: 'idle' | 'down' | 'turning' | 'fired' = 'idle';
   let downSince: number | null = null;
@@ -345,7 +365,10 @@ export function watchFlip(onFlip: (side: 'left' | 'right') => void): () => void 
     const mag = Math.hypot(g.x, g.y, g.z) || 9.8;
     const angle = (Math.acos(Math.max(-1, Math.min(1, g.z / mag))) * 180) / Math.PI;
     const isDown = trigger ? angle < Math.min(44, trigger / 2) : g.z > FLIP_FLAT;
-    const lifted = trigger > 0 && angle >= trigger && Math.abs(g.x) > Math.abs(g.y);
+    // Which edge it leans over: a side (x), or with fourWay also the top or bottom (y).
+    const overSide = Math.abs(g.x) > Math.abs(g.y);
+    const lifted = trigger > 0 && angle >= trigger && (overSide || fourWay);
+    const ends = (gy: number): FlipSide => ((gy > 0) !== getFlipSwapEnds() ? 'forward' : 'back');
     if (state === 'fired') {
       // counted already: wait until it lies face down again
       if (isDown) {
@@ -371,9 +394,9 @@ export function watchFlip(onFlip: (side: 'left' | 'right') => void): () => void 
     if (Math.abs(g.x) > Math.abs(peakX)) peakX = g.x;
     if (Math.abs(g.y) > Math.abs(peakY)) peakY = g.y;
     if (lifted) {
-      // lifted past the angle over a side (x), not over the top or bottom (y)
+      // lifted past the angle over a side (x), or with fourWay over the top or bottom (y)
       state = 'fired';
-      onFlip(side(g.x));
+      onFlip(overSide ? side(g.x) : ends(g.y));
       return;
     }
     if (isDown) {
@@ -390,6 +413,7 @@ export function watchFlip(onFlip: (side: 'left' | 'right') => void): () => void 
       state = 'idle';
       downSince = null;
       if (Math.abs(peakX) > FLIP_FLAT && Math.abs(peakX) >= Math.abs(peakY)) onFlip(side(peakX));
+      else if (fourWay && Math.abs(peakY) > FLIP_FLAT) onFlip(ends(peakY));
     }
   };
   window.addEventListener('devicemotion', onMotion);
