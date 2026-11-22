@@ -1,0 +1,6 @@
+{
+  "rewrites": [
+    { "source": "/dev", "destination": "/index.html" },
+    { "source": "/dev/:path*", "destination": "/index.html" }
+  ]
+}
