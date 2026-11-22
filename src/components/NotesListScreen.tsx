@@ -10,6 +10,7 @@ import { DELETED_FOLDER_ID, DEFAULT_FOLDER_ID, type Note, type SortBy } from '..
 import { dateGroup, rowDate } from '../lib/date';
 import { matchesQuery, noteThumbnail, notePreview, noteTitle } from '../lib/note';
 import type { SwipeDir } from '../lib/magic';
+import { DEV } from '../lib/edition';
 import { SUITS, cardClassifier, getMotionMode, listenForDigits, requestMotionPermission } from '../lib/motionInput';
 import { getPlateInput } from '../lib/plate';
 import { feedbackPreview, getP11FeedbackId, getP11NoteId, p11Answer, setP11Result } from '../lib/predict11';
@@ -70,7 +71,8 @@ export default function NotesListScreen({ folderId }: { folderId: string }) {
     );
   };
   const p11Start = () => {
-    // Reads for the ll note, filter notes and scribble notes alike.
+    // Reads for the ll note, filter notes and scribble notes alike (those are /dev only).
+    if (!DEV) return;
     const live = data.notes.filter((n) => n.deletedAt === null);
     const hasPlate = getPlateInput() === 'list' && live.some((n) => n.blocks.some((b) => b.type === 'plate' || (b.type === 'drawing' && !!b.plate)));
     const hasScribble = live.some((n) => n.blocks.some((b) => b.type === 'drawing' && !!b.scribble && !b.scribble.reel));

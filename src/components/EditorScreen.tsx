@@ -10,6 +10,7 @@ import TemplateForm from './TemplateForm';
 import { Check, Checklist, Compose, Ellipsis, Folder, Lock, LockOpen, Markup, Paperclip, Pin, PinSlash, Plus, ShareIcon, Trash, Undo } from './Icons';
 import type { Block, DrawingBlock, ForceTemplate, LineBlock, Note, Stroke } from '../types';
 import { uid } from '../lib/id';
+import { DEV } from '../lib/edition';
 import { longDate } from '../lib/date';
 import { isNoteEmpty, lineBlocks, noteText, noteTitle } from '../lib/note';
 import { drawStroke, drawingOriginY, exportDrawing, loadImageFile } from '../lib/drawing';
@@ -1633,41 +1634,46 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
                   ],
                 ],
               },
-              plateInputItem(),
-              {
-                label: 'Scribble Reveal',
-                detail: getScribbleWhen() === 'open' ? 'On open · already changed' : 'On tap · 2 s after the first tap',
-                submenu: [
-                  [
-                    { label: 'On Tap', detail: 'Changes 2 s after the first tap on the note', checked: getScribbleWhen() === 'tap', onSelect: () => setScribbleWhen('tap') },
-                    { label: 'On Open', detail: 'Opens already showing the score', checked: getScribbleWhen() === 'open', onSelect: () => setScribbleWhen('open') },
-                  ],
-                ],
-              },
-              {
-                label: 'Scribble Switch',
-                detail: getScribbleSwitch() === 'fade' ? 'Fade · over one second' : 'Cut · at once',
-                submenu: [
-                  [
-                    { label: 'Cut', detail: 'Image 2 appears at once', checked: getScribbleSwitch() === 'cut', onSelect: () => setScribbleSwitch('cut') },
-                    { label: 'Fade', detail: 'Image 1 fades into image 2 over a second', checked: getScribbleSwitch() === 'fade', onSelect: () => setScribbleSwitch('fade') },
-                  ],
-                ],
-              },
-              {
-                label: 'Reel Rest',
-                detail: `${getReelWait()} s on one image picks it`,
-                submenu: [
-                  [2, 3, 4, 5].map((v) => ({ label: `${v} s`, checked: getReelWait() === v, onSelect: () => setReelWait(v) })),
-                ],
-              },
-              {
-                label: 'Reel Smiles',
-                detail: `${getSmileWait()} s back on the picked image, then all smile`,
-                submenu: [
-                  [1, 2, 3, 4, 5].map((v) => ({ label: `${v} s`, checked: getSmileWait() === v, onSelect: () => setSmileWait(v) })),
-                ],
-              },
+              // Settings for the special notes: /dev only.
+              ...(DEV
+                ? [
+                  plateInputItem(),
+                  {
+                    label: 'Scribble Reveal',
+                    detail: getScribbleWhen() === 'open' ? 'On open · already changed' : 'On tap · 2 s after the first tap',
+                    submenu: [
+                      [
+                        { label: 'On Tap', detail: 'Changes 2 s after the first tap on the note', checked: getScribbleWhen() === 'tap', onSelect: () => setScribbleWhen('tap') },
+                        { label: 'On Open', detail: 'Opens already showing the score', checked: getScribbleWhen() === 'open', onSelect: () => setScribbleWhen('open') },
+                      ],
+                    ],
+                  },
+                  {
+                    label: 'Scribble Switch',
+                    detail: getScribbleSwitch() === 'fade' ? 'Fade · over one second' : 'Cut · at once',
+                    submenu: [
+                      [
+                        { label: 'Cut', detail: 'Image 2 appears at once', checked: getScribbleSwitch() === 'cut', onSelect: () => setScribbleSwitch('cut') },
+                        { label: 'Fade', detail: 'Image 1 fades into image 2 over a second', checked: getScribbleSwitch() === 'fade', onSelect: () => setScribbleSwitch('fade') },
+                      ],
+                    ],
+                  },
+                  {
+                    label: 'Reel Rest',
+                    detail: `${getReelWait()} s on one image picks it`,
+                    submenu: [
+                      [2, 3, 4, 5].map((v) => ({ label: `${v} s`, checked: getReelWait() === v, onSelect: () => setReelWait(v) })),
+                    ],
+                  },
+                  {
+                    label: 'Reel Smiles',
+                    detail: `${getSmileWait()} s back on the picked image, then all smile`,
+                    submenu: [
+                      [1, 2, 3, 4, 5].map((v) => ({ label: `${v} s`, checked: getSmileWait() === v, onSelect: () => setSmileWait(v) })),
+                    ],
+                  },
+                  ]
+                : []),
               {
                 label: 'Motion Debug',
                 detail: motionDebug ? 'On · faint status at the top' : 'Off',
@@ -1677,43 +1683,48 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
             ],
           ],
         },
-        revealItem(),
-        {
-          label: 'New Notes',
-          detail: 'Notes to set up before a show',
-          submenu: [
-            [
-              { label: 'New 11 Note', detail: 'Two lines (ll); the answer waits one screen below', onSelect: newElevenNote },
-              { label: 'New Filter Note', detail: 'Red / blue cellophane shows the number', onSelect: newPlateNote },
-              { label: 'New Scribble Note', detail: 'One digit in; red shows the score, blue a smiley', onSelect: newScribbleNote },
-              { label: 'New Reel Note', detail: 'Thirty scribbles; the first touch (3 × 3 grid) is the digit', onSelect: () => void newReelNote() },
-              {
-                label: 'New Shopping List',
-                detail: 'Its apples / eggs show what “Notes” read (for the 11 and filter notes)',
-                onSelect: newShoppingList,
-              },
-            ],
-            [
-              { label: 'New Flipbook Note', detail: 'Used with Reveal → Flipbook', onSelect: newFlipbookNote },
-              { label: 'New Fling List', detail: 'Spaced country list; first fling stops on your words', onSelect: newFlingList },
-            ],
-          ],
-        },
-        {
-          label: 'Fling',
-          detail: `${flingStop ? 'Stop on' : 'Stop off'} · ${parseFlingWords(getFlingWordsText()).join(' · ')}`,
-          submenu: [
-            [
-              {
-                label: 'Fling Stop',
-                detail: flingStop ? 'On · first fling in the list note lands on the answer' : 'Off',
-                checked: flingStop,
-                onSelect: toggleFlingStop,
-              },
-              { label: 'Words…', detail: parseFlingWords(getFlingWordsText()).join(' · '), onSelect: editFlingWords },
-            ],
-          ],
-        },
+        // The special notes and their settings: /dev only.
+        ...(DEV
+          ? [
+            revealItem(),
+            {
+              label: 'New Notes',
+              detail: 'Notes to set up before a show',
+              submenu: [
+                [
+                  { label: 'New 11 Note', detail: 'Two lines (ll); the answer waits one screen below', onSelect: newElevenNote },
+                  { label: 'New Filter Note', detail: 'Red / blue cellophane shows the number', onSelect: newPlateNote },
+                  { label: 'New Scribble Note', detail: 'One digit in; red shows the score, blue a smiley', onSelect: newScribbleNote },
+                  { label: 'New Reel Note', detail: 'Thirty scribbles; the first touch (3 × 3 grid) is the digit', onSelect: () => void newReelNote() },
+                  {
+                    label: 'New Shopping List',
+                    detail: 'Its apples / eggs show what “Notes” read (for the 11 and filter notes)',
+                    onSelect: newShoppingList,
+                  },
+                ],
+                [
+                  { label: 'New Flipbook Note', detail: 'Used with Reveal → Flipbook', onSelect: newFlipbookNote },
+                  { label: 'New Fling List', detail: 'Spaced country list; first fling stops on your words', onSelect: newFlingList },
+                ],
+              ],
+            },
+            {
+              label: 'Fling',
+              detail: `${flingStop ? 'Stop on' : 'Stop off'} · ${parseFlingWords(getFlingWordsText()).join(' · ')}`,
+              submenu: [
+                [
+                  {
+                    label: 'Fling Stop',
+                    detail: flingStop ? 'On · first fling in the list note lands on the answer' : 'Off',
+                    checked: flingStop,
+                    onSelect: toggleFlingStop,
+                  },
+                  { label: 'Words…', detail: parseFlingWords(getFlingWordsText()).join(' · '), onSelect: editFlingWords },
+                ],
+              ],
+            },
+            ]
+          : []),
       ],
       data.templates.map((t) => ({
         label: t.title,
