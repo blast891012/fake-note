@@ -120,6 +120,8 @@ export interface Settings {
   motionDrawings?: Record<number, { strokes: Stroke[]; canvasWidth: number }>;
   /** Custom ×2 motion mode: a drawing per pair of moves, keyed first × 10 + second (11–99). */
   motionDrawings2?: Record<number, { strokes: Stroke[]; canvasWidth: number }>;
+  /** Flip + Slide motion mode: keyed flip × 10 + slide (flip 0 = none, 1 = left, 2 = right). */
+  flipDrawings?: Record<number, { strokes: Stroke[]; canvasWidth: number }>;
 }
 
 export interface AppData {

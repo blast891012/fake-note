@@ -4,7 +4,7 @@ import { useNav } from '../nav';
 import { useOverlay, type MenuItem } from './Overlay';
 import { BackButton, GlassButton, TopBar } from './Chrome';
 import DrawingEditor from './DrawingEditor';
-import MotionDrawings from './MotionDrawings';
+import MotionDrawings, { type DrawingsKind } from './MotionDrawings';
 import MagicPicker from './MagicPicker';
 import TemplateForm from './TemplateForm';
 import { Check, Checklist, Compose, Ellipsis, Folder, Lock, LockOpen, Markup, Paperclip, Pin, PinSlash, Plus, ShareIcon, Trash, Undo } from './Icons';
@@ -33,6 +33,11 @@ import {
   requestMotionPermission,
   getUprightScreen,
   setUprightScreen,
+  getFlipOrder,
+  setFlipOrder,
+  getFlipSwap,
+  setFlipSwap,
+  watchFlip,
   setMotionThreshold,
   setVerticalGain,
   type MotionStatus,
@@ -184,7 +189,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
   const lastFocus = useRef<Focus | null>(null);
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [drawing, setDrawing] = useState<{ block?: DrawingBlock; offsetY?: number } | null>(null);
-  const [motionDrawingsOpen, setMotionDrawingsOpen] = useState<'single' | 'pairs' | null>(null);
+  const [motionDrawingsOpen, setMotionDrawingsOpen] = useState<DrawingsKind | null>(null);
   const mediaRefs = useRef(new Map<string, HTMLImageElement>());
   const fileInput = useRef<HTMLInputElement>(null);
   const [widthTick, setWidthTick] = useState(0);
@@ -880,6 +885,61 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
       );
       return;
     }
+    if (mode === 'flip') {
+      // A flip (face down to face up over the left or right edge, or none) and a slide, then the
+      // drawing for them (flip × 10 + slide; flip 0 none, 1 left, 2 right). Nothing shows before.
+      const drawings = data.settings.flipDrawings ?? {};
+      const cellsIn = (group: number) => MOTION_CELLS.filter((c) => hasInk(drawings[group * 10 + c]));
+      if (!Object.values(drawings).some((d) => hasInk(d))) {
+        setMotionListening(false);
+        overlay.toast('Draw something in Flip Drawings first');
+        return;
+      }
+      const finish = (d: MotionDrawing | undefined) => {
+        stopMotion.current?.();
+        stopMotion.current = null;
+        setMotionListening(false);
+        setMotionStatus(null);
+        nav.setMotionInput(false); // one use, then off
+        revealCustomRef.current(d);
+      };
+      if (getFlipOrder() === 'flip') {
+        // Flip first, or slide straight away for No Flip. The last flip before the slide counts.
+        let group = 0;
+        const stopFlip = watchFlip((side) => {
+          group = side === 'left' ? 1 : 2;
+        });
+        const stopSlide = listenForDigits(
+          1,
+          ([cell]) => finish(drawings[group * 10 + cell]),
+          setMotionStatus,
+          (ev, cal) => nearestCell(ev, cal, cellsIn(group)),
+        );
+        stopMotion.current = () => {
+          stopFlip();
+          stopSlide();
+        };
+      } else {
+        // Slide first (toward a square drawn for either flip), then the flip decides which.
+        let stopFlip = () => {};
+        const stopSlide = listenForDigits(
+          1,
+          ([cell]) => {
+            stopFlip = watchFlip((side) => {
+              const g = side === 'left' ? 1 : 2;
+              finish(drawings[g * 10 + cell] ?? drawings[(3 - g) * 10 + cell]);
+            });
+          },
+          setMotionStatus,
+          (ev, cal) => nearestCell(ev, cal, [...new Set([...cellsIn(1), ...cellsIn(2)])]),
+        );
+        stopMotion.current = () => {
+          stopSlide();
+          stopFlip();
+        };
+      }
+      return;
+    }
     if (mode === 'custom2') {
       // Two moves, then the drawing for that pair (first × 10 + second). Nothing shows in between.
       // Each push counts as the nearest direction that can still lead to a drawn pair.
@@ -1493,6 +1553,24 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
               sensitivityItem(),
               liftBoostItem(),
               {
+                label: 'Flip Order',
+                detail: getFlipOrder() === 'slide' ? 'Flip + Slide · slide, then flip' : 'Flip + Slide · flip (or not), then slide',
+                submenu: [
+                  [
+                    { label: 'Flip, then Slide', detail: 'Sliding without flipping first means No Flip', checked: getFlipOrder() === 'flip', onSelect: () => setFlipOrder('flip') },
+                    { label: 'Slide, then Flip', detail: 'Always ends with a flip, face down to face up', checked: getFlipOrder() === 'slide', onSelect: () => setFlipOrder('slide') },
+                  ],
+                  [
+                    {
+                      label: 'Swap Flip Sides',
+                      detail: 'If left and right flips read the wrong way round',
+                      checked: getFlipSwap(),
+                      onSelect: () => setFlipSwap(!getFlipSwap()),
+                    },
+                  ],
+                ],
+              },
+              {
                 label: 'Chest Hold',
                 detail: getUprightScreen() === 'out' ? 'Upright at the chest · screen facing out' : 'Upright at the chest · screen toward you',
                 submenu: [
@@ -1633,7 +1711,9 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
                   ? 'Custom · your drawing for the move'
                   : current === 'custom2'
                     ? 'Custom ×2 · your drawing for the two moves'
-                    : 'Number · two digits',
+                    : current === 'flip'
+                      ? 'Flip + Slide · your drawing for the flip and the slide'
+                      : 'Number · two digits',
       submenu: [
         [
           { label: 'Number', detail: 'Two digits 11–99 (forced note)', checked: current === 'number', onSelect: pick('number') },
@@ -1658,6 +1738,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
           { label: 'Card', detail: '2 ♠ · 4 ♥ · 6 ♣ · 8 ♦, then 1–9 (1 = A)', checked: current === 'card', onSelect: pick('card') },
           { label: 'Custom', detail: 'One move draws what you drew for it', checked: current === 'custom', onSelect: pick('custom') },
           { label: 'Custom ×2', detail: 'Two moves, then what you drew for the pair', checked: current === 'custom2', onSelect: pick('custom2') },
+          { label: 'Flip + Slide', detail: 'A flip (left / right / none) and a slide, then what you drew', checked: current === 'flip', onSelect: pick('flip') },
         ],
         [
           {
@@ -1669,6 +1750,11 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
             label: 'Motion Drawings ×2',
             detail: `${Object.values(data.settings.motionDrawings2 ?? {}).filter((d) => hasInk(d)).length} of 81 drawn · for Custom ×2`,
             onSelect: () => setMotionDrawingsOpen('pairs'),
+          },
+          {
+            label: 'Flip Drawings',
+            detail: `${Object.values(data.settings.flipDrawings ?? {}).filter((d) => hasInk(d)).length} of 27 drawn · for Flip + Slide`,
+            onSelect: () => setMotionDrawingsOpen('flip'),
           },
         ],
       ],
@@ -2212,7 +2298,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
         />
       )}
       {picker && <MagicPicker onDone={onPicked} onCancel={() => setPicker(false)} single={scribbleIndex() >= 0} />}
-      {motionDrawingsOpen && <MotionDrawings pairs={motionDrawingsOpen === 'pairs'} onClose={() => setMotionDrawingsOpen(null)} />}
+      {motionDrawingsOpen && <MotionDrawings kind={motionDrawingsOpen} onClose={() => setMotionDrawingsOpen(null)} />}
       {drawing && (
         <DrawingEditor
           initial={drawing.block}
