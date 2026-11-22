@@ -37,14 +37,14 @@ function Thumb({ d }: { d: MotionDrawing }) {
  * Flip + Slide the flip (0 none, 1 left, 2 right).
  */
 export type DrawingsKind = 'single' | 'pairs' | 'flip' | 'fliponly';
-const FLIP_LABELS: Record<number, string> = { 0: 'No Flip', 1: 'Flip Left', 2: 'Flip Right' };
+const FLIP_LABELS: Record<number, string> = { 0: 'No Flip', 1: 'Flip Left', 2: 'Flip Right', 3: 'Flip Forward', 4: 'Flip Back' };
 
 export default function MotionDrawings({ kind = 'single', onClose }: { kind?: DrawingsKind; onClose: () => void }) {
   const { data, actions } = useStore();
   const pairs = kind === 'pairs' || kind === 'flip';
   const key = kind === 'pairs' ? 'motionDrawings2' : kind === 'flip' ? 'flipDrawings' : kind === 'fliponly' ? 'flipOnlyDrawings' : 'motionDrawings';
-  // Flip Only: one level of two squares, the left and right flips (keyed 1 and 2).
-  const cells: number[] = kind === 'fliponly' ? [1, 2] : [...MOTION_CELLS];
+  // Flip Only: one level of four squares, the flips left, right, forward and back (keyed 1–4).
+  const cells: number[] = kind === 'fliponly' ? [1, 2, 3, 4] : [...MOTION_CELLS];
   const cellLabel = (c: number) => (kind === 'fliponly' ? FLIP_LABELS[c] : CELL_LABELS[c]);
   const groups: number[] = kind === 'flip' ? [0, 1, 2] : [...MOTION_CELLS];
   const groupLabel = (g: number) => (kind === 'flip' ? FLIP_LABELS[g] : CELL_LABELS[g]);
@@ -84,7 +84,7 @@ export default function MotionDrawings({ kind = 'single', onClose }: { kind?: Dr
       <div className="motion-drawings-body">
         <p className="motion-drawings-hint">
           {kind === 'fliponly'
-            ? 'Draw what a flip over the left or the right edge shows. In Flip Only mode it appears as soon as the flip counts (Flip Trigger sets when).'
+            ? 'Draw what each flip shows: over the left or right edge, forward (tipping away from you) or back (toward you). In Flip Only mode it appears as soon as the flip counts (Flip Trigger sets when).'
             : !pairs
             ? 'Tap a square and draw what that move shows. In Custom motion mode it is drawn into the note stroke by stroke.'
             : choosingFirst
@@ -95,7 +95,7 @@ export default function MotionDrawings({ kind = 'single', onClose }: { kind?: Dr
                 ? `Slides with ${groupLabel(first!)}: tap a square and draw what it shows.`
                 : `Second move after ${CELL_LABELS[first!]}: tap a square and draw what this pair shows.`}
         </p>
-        <div className="motion-grid">
+        <div className={`motion-grid ${kind === 'fliponly' ? 'two' : ''}`}>
           {(choosingFirst ? groups : cells).map((cell) => {
             if (choosingFirst) {
               const n = drawnUnder(cell);

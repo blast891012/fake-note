@@ -1538,3 +1538,6 @@ textarea {
   font-weight: 600;
   color: var(--secondary);
 }
+.motion-grid.two {
+  grid-template-columns: repeat(2, 1fr);
+}
