@@ -36,13 +36,16 @@ function Thumb({ d }: { d: MotionDrawing }) {
  * whose squares hold the drawings, keyed group × 10 + slide: Custom ×2 the first move (11–99),
  * Flip + Slide the flip (0 none, 1 left, 2 right).
  */
-export type DrawingsKind = 'single' | 'pairs' | 'flip';
+export type DrawingsKind = 'single' | 'pairs' | 'flip' | 'fliponly';
 const FLIP_LABELS: Record<number, string> = { 0: 'No Flip', 1: 'Flip Left', 2: 'Flip Right' };
 
 export default function MotionDrawings({ kind = 'single', onClose }: { kind?: DrawingsKind; onClose: () => void }) {
   const { data, actions } = useStore();
-  const pairs = kind !== 'single';
-  const key = kind === 'pairs' ? 'motionDrawings2' : kind === 'flip' ? 'flipDrawings' : 'motionDrawings';
+  const pairs = kind === 'pairs' || kind === 'flip';
+  const key = kind === 'pairs' ? 'motionDrawings2' : kind === 'flip' ? 'flipDrawings' : kind === 'fliponly' ? 'flipOnlyDrawings' : 'motionDrawings';
+  // Flip Only: one level of two squares, the left and right flips (keyed 1 and 2).
+  const cells: number[] = kind === 'fliponly' ? [1, 2] : [...MOTION_CELLS];
+  const cellLabel = (c: number) => (kind === 'fliponly' ? FLIP_LABELS[c] : CELL_LABELS[c]);
   const groups: number[] = kind === 'flip' ? [0, 1, 2] : [...MOTION_CELLS];
   const groupLabel = (g: number) => (kind === 'flip' ? FLIP_LABELS[g] : CELL_LABELS[g]);
   const drawings = data.settings[key] ?? {};
@@ -74,13 +77,15 @@ export default function MotionDrawings({ kind = 'single', onClose }: { kind?: Dr
           <BackButton onClick={() => (pairs && first !== null ? setFirst(null) : onClose())} />
         </div>
         <div className="topbar-title visible">
-          {!pairs ? 'Motion Drawings' : first === null ? (kind === 'flip' ? 'Flip Drawings' : 'First Move') : kind === 'flip' ? groupLabel(first) : `${CELL_LABELS[first]} then…`}
+          {kind === 'fliponly' ? 'Flip Only Drawings' : !pairs ? 'Motion Drawings' : first === null ? (kind === 'flip' ? 'Flip Drawings' : 'First Move') : kind === 'flip' ? groupLabel(first) : `${CELL_LABELS[first]} then…`}
         </div>
         <div className="topbar-side right" />
       </div>
       <div className="motion-drawings-body">
         <p className="motion-drawings-hint">
-          {!pairs
+          {kind === 'fliponly'
+            ? 'Draw what a flip over the left or the right edge shows. In Flip Only mode it appears as soon as the flip counts (Flip Trigger sets when).'
+            : !pairs
             ? 'Tap a square and draw what that move shows. In Custom motion mode it is drawn into the note stroke by stroke.'
             : choosingFirst
               ? kind === 'flip'
@@ -91,7 +96,7 @@ export default function MotionDrawings({ kind = 'single', onClose }: { kind?: Dr
                 : `Second move after ${CELL_LABELS[first!]}: tap a square and draw what this pair shows.`}
         </p>
         <div className="motion-grid">
-          {(choosingFirst ? groups : [...MOTION_CELLS]).map((cell) => {
+          {(choosingFirst ? groups : cells).map((cell) => {
             if (choosingFirst) {
               const n = drawnUnder(cell);
               const firstDrawn = MOTION_CELLS.map((b) => drawings[cell * 10 + b]).find((d) => hasInk(d));
@@ -107,7 +112,7 @@ export default function MotionDrawings({ kind = 'single', onClose }: { kind?: Dr
             return (
               <button key={cell} className="motion-cell" onClick={() => setEditing(code)}>
                 {hasInk(drawings[code]) ? <Thumb d={drawings[code]} /> : <span className="motion-cell-plus">+</span>}
-                <span className="motion-cell-label">{kind === 'pairs' ? `${CELL_LABELS[first!]} ${CELL_LABELS[cell]}` : CELL_LABELS[cell]}</span>
+                <span className="motion-cell-label">{kind === 'pairs' ? `${CELL_LABELS[first!]} ${CELL_LABELS[cell]}` : cellLabel(cell)}</span>
               </button>
             );
           })}

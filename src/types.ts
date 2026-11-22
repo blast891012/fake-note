@@ -122,6 +122,8 @@ export interface Settings {
   motionDrawings2?: Record<number, { strokes: Stroke[]; canvasWidth: number }>;
   /** Flip + Slide motion mode: keyed flip × 10 + slide (flip 0 = none, 1 = left, 2 = right). */
   flipDrawings?: Record<number, { strokes: Stroke[]; canvasWidth: number }>;
+  /** Flip Only motion mode: keyed 1 (left flip) and 2 (right flip). */
+  flipOnlyDrawings?: Record<number, { strokes: Stroke[]; canvasWidth: number }>;
 }
 
 export interface AppData {
