@@ -13,7 +13,7 @@ import { uid } from '../lib/id';
 import { longDate } from '../lib/date';
 import { isNoteEmpty, lineBlocks, noteText, noteTitle } from '../lib/note';
 import { drawStroke, drawingOriginY, exportDrawing, loadImageFile } from '../lib/drawing';
-import { MS_BETWEEN, MS_PER_POINT, MOTION_CELLS, drawingFor, hasInk, nearestCell, type MotionDrawing } from '../lib/motionDrawings';
+import { MS_BETWEEN, MS_PER_POINT, MOTION_CELLS, drawingFor, getDrawingReveal, hasInk, nearestCell, setDrawingReveal, type MotionDrawing } from '../lib/motionDrawings';
 import { hashPassword } from '../lib/crypto';
 import { useKeyboardInset } from '../lib/useKeyboardInset';
 import {
@@ -677,8 +677,9 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
   }, [replay]);
 
   /**
-   * Draws a custom motion drawing into the note, where it was drawn on the screen: on top of the
-   * drawing on screen if there is one, otherwise as its own block.
+   * Puts a custom motion drawing into the note, where it was drawn on the screen: on top of the
+   * drawing on screen if there is one, otherwise as its own block. Whole at once, or drawn in
+   * stroke by stroke (Drawing Reveal).
    */
   const revealCustom = (d: MotionDrawing | undefined) => {
     const w = window.innerWidth;
@@ -706,7 +707,9 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
       const strokes = [...target.strokes, ...added];
       const out = exportDrawing(strokes, target.canvasWidth, !target.fullCanvas);
       if (out) {
-        setReplay({ id: target.id, strokes: added, canvasWidth: target.canvasWidth, origin, height: out.height, hide: false, then: { ...target, strokes, ...out } });
+        const merged = { ...target, strokes, ...out };
+        if (getDrawingReveal() === 'instant') commit(blocks.map((b) => (b.id === target.id ? merged : b)));
+        else setReplay({ id: target.id, strokes: added, canvasWidth: target.canvasWidth, origin, height: out.height, hide: false, then: merged });
         return;
       }
     }
@@ -721,7 +724,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
     }
     if (emptyNote) commit([block, blocks[0]]);
     else insertMedia([block], false);
-    setReplay({ id: block.id, strokes: block.strokes, canvasWidth: w, origin: 0, height: block.height, hide: true });
+    if (getDrawingReveal() === 'strokes') setReplay({ id: block.id, strokes: block.strokes, canvasWidth: w, origin: 0, height: block.height, hide: true });
   };
   const revealCustomRef = useRef(revealCustom);
   revealCustomRef.current = revealCustom;
@@ -1768,6 +1771,16 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
             label: 'Motion Drawings ×2',
             detail: `${Object.values(data.settings.motionDrawings2 ?? {}).filter((d) => hasInk(d)).length} of 81 drawn · for Custom ×2`,
             onSelect: () => setMotionDrawingsOpen('pairs'),
+          },
+          {
+            label: 'Drawing Reveal',
+            detail: getDrawingReveal() === 'instant' ? 'At once · the drawing appears whole' : 'Stroke by stroke · drawn in as you drew it',
+            submenu: [
+              [
+                { label: 'At Once', detail: 'The drawing appears whole', checked: getDrawingReveal() === 'instant', onSelect: () => setDrawingReveal('instant') },
+                { label: 'Stroke by Stroke', detail: 'Drawn in stroke by stroke, as you drew it', checked: getDrawingReveal() === 'strokes', onSelect: () => setDrawingReveal('strokes') },
+              ],
+            ],
           },
           {
             label: 'Flip Drawings',

@@ -287,7 +287,7 @@ const FLIP_MAX = 3;
  * When a flip counts: 0 = a whole flip to face up; otherwise as soon as the phone, still more or
  * less face down, is lifted over its left or right edge past this many degrees (90 = on its side).
  */
-export const FLIP_TRIGGERS = [0, 90, 60, 45] as const;
+export const FLIP_TRIGGERS = [0, 90, 60, 45, 30] as const;
 const FLIP_TRIGGER_KEY = 'fake-note:flip-trigger';
 export function getFlipTrigger(): number {
   const v = load<number>(FLIP_TRIGGER_KEY, 0);
@@ -339,15 +339,22 @@ export function watchFlip(onFlip: (side: 'left' | 'right') => void): () => void 
     g.z = 0.5 * g.z + 0.5 * r.z;
     const t = e.timeStamp / 1000;
     const side = (gx: number): 'left' | 'right' => ((gx < 0) !== getFlipSwap() ? 'left' : 'right');
+    // How far it is lifted from face down (0 = face down, 90 = on its side, 180 = face up), and
+    // whether that still counts as lying face down: within about 44° (gravity z over 7 m/s²), or
+    // with Flip Trigger within half its angle, so a lift just past it never counts twice.
+    const mag = Math.hypot(g.x, g.y, g.z) || 9.8;
+    const angle = (Math.acos(Math.max(-1, Math.min(1, g.z / mag))) * 180) / Math.PI;
+    const isDown = trigger ? angle < Math.min(44, trigger / 2) : g.z > FLIP_FLAT;
+    const lifted = trigger > 0 && angle >= trigger && Math.abs(g.x) > Math.abs(g.y);
     if (state === 'fired') {
       // counted already: wait until it lies face down again
-      if (g.z > FLIP_FLAT) {
+      if (isDown) {
         state = 'idle';
         downSince = null;
       } else return;
     }
     if (state !== 'turning') {
-      if (g.z > FLIP_FLAT) {
+      if (isDown) {
         downSince ??= t;
         if (t - downSince >= 0.2) state = 'down';
       } else {
@@ -363,17 +370,13 @@ export function watchFlip(onFlip: (side: 'left' | 'right') => void): () => void 
     }
     if (Math.abs(g.x) > Math.abs(peakX)) peakX = g.x;
     if (Math.abs(g.y) > Math.abs(peakY)) peakY = g.y;
-    if (trigger) {
+    if (lifted) {
       // lifted past the angle over a side (x), not over the top or bottom (y)
-      const mag = Math.hypot(g.x, g.y, g.z) || 9.8;
-      const angle = (Math.acos(Math.max(-1, Math.min(1, g.z / mag))) * 180) / Math.PI;
-      if (angle >= trigger && Math.abs(g.x) > Math.abs(g.y)) {
-        state = 'fired';
-        onFlip(side(g.x));
-        return;
-      }
+      state = 'fired';
+      onFlip(side(g.x));
+      return;
     }
-    if (g.z > FLIP_FLAT) {
+    if (isDown) {
       // put back face down: not a flip
       state = 'down';
       return;

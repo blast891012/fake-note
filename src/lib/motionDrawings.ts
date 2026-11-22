@@ -64,3 +64,21 @@ export function nearestCell(ev: MoveEvent, cal: Calibration, allowed: number[]):
   }
   return best;
 }
+
+const REVEAL_KEY = 'fake-note:drawing-reveal';
+/** How a custom motion drawing appears: whole at once, or drawn in stroke by stroke. */
+export type DrawingReveal = 'instant' | 'strokes';
+export function getDrawingReveal(): DrawingReveal {
+  try {
+    return localStorage.getItem(REVEAL_KEY) === 'strokes' ? 'strokes' : 'instant';
+  } catch {
+    return 'instant';
+  }
+}
+export function setDrawingReveal(v: DrawingReveal) {
+  try {
+    localStorage.setItem(REVEAL_KEY, v);
+  } catch {
+    /* private mode: this session only */
+  }
+}
