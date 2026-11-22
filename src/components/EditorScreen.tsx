@@ -37,6 +37,9 @@ import {
   setFlipOrder,
   getFlipSwap,
   setFlipSwap,
+  getFlipTrigger,
+  setFlipTrigger,
+  FLIP_TRIGGERS,
   watchFlip,
   setMotionThreshold,
   setVerticalGain,
@@ -1563,12 +1566,18 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
               liftBoostItem(),
               {
                 label: 'Flip Order',
-                detail: getFlipOrder() === 'slide' ? 'Flip + Slide · slide, then flip' : 'Flip + Slide · flip (or not), then slide',
+                detail: `${getFlipOrder() === 'slide' ? 'Slide, then flip' : 'Flip (or not), then slide'} · ${getFlipTrigger() ? `counts at ${getFlipTrigger()}°` : 'full flip'}`,
                 submenu: [
                   [
                     { label: 'Flip, then Slide', detail: 'Sliding without flipping first means No Flip', checked: getFlipOrder() === 'flip', onSelect: () => setFlipOrder('flip') },
                     { label: 'Slide, then Flip', detail: 'Always ends with a flip, face down to face up', checked: getFlipOrder() === 'slide', onSelect: () => setFlipOrder('slide') },
                   ],
+                  FLIP_TRIGGERS.map((v) => ({
+                    label: v === 0 ? 'Full Flip' : v === 90 ? 'On Its Side (90°)' : `Lifted ${v}°`,
+                    detail: v === 0 ? 'Counts once it is face up' : `Counts once lifted ${v}° over an edge, still face down`,
+                    checked: getFlipTrigger() === v,
+                    onSelect: () => setFlipTrigger(v),
+                  })),
                   [
                     {
                       label: 'Swap Flip Sides',
