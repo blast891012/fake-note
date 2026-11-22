@@ -3,6 +3,10 @@
  * acceleration into a velocity vector. A sideways push maps (by direction only;
  * distance drifts) to one of the 8 neighbours of the centre of a 3×3 grid, and
  * lifting the phone and setting it back down (mostly vertical) maps to 5.
+ *
+ * Held upright against the chest it works the same on the same device axes: the grid
+ * is drawn in the chest's plane (up = 2, right = 6) and pushing the phone out from
+ * the chest and back (device z) is the 5.
  */
 
 export interface Vec {
@@ -19,6 +23,8 @@ export interface Sample {
   az: number;
   /** Gravity along the device z axis (m/s²); about ±9.8 while lying flat. */
   gz?: number;
+  /** Gravity along the device y axis (m/s²); about −9.8 (iOS) while held upright. */
+  gy?: number;
 }
 
 export interface MoveEvent {
@@ -30,6 +36,8 @@ export interface MoveEvent {
   peakAccel: number;
   /** Smallest |gravity z| during the gesture; well under 9.8 means the phone tilted. */
   minFlatness: number;
+  /** Smallest |gravity y| during the gesture: the same for a phone held upright. */
+  minUpright?: number;
   /** Vertical boost the detector used (see DetectorOptions.verticalGain). */
   verticalGain?: number;
   duration: number;
@@ -44,6 +52,8 @@ export interface Calibration {
   forward: Vec;
   /** Device-axis direction that means "toward 6" (right). */
   right: Vec;
+  /** Held upright (against the chest) rather than lying flat: tilt is judged on gravity y. */
+  upright?: boolean;
 }
 
 /**
@@ -52,7 +62,7 @@ export interface Calibration {
  */
 export const FACE_DOWN_TOP_AWAY: Calibration = { forward: { x: 0, y: 1 }, right: { x: -1, y: 0 } };
 
-export type Facing = 'up' | 'down';
+export type Facing = 'up' | 'down' | 'upright';
 
 /**
  * The same table directions for a phone flipped over its long edge (top still pointing
@@ -72,11 +82,24 @@ const MEASURED_SCREEN_UP: Calibration = {
   right: { x: -0.99, y: -0.11 },
 };
 
+/**
+ * Upright against the chest, screen toward you: the device axes point the same ways as when
+ * the phone lies screen-up with its top away (top = up = 2, your right = 6), so the same
+ * numbers apply. With the screen facing out, left and right swap (see uprightCalibration).
+ */
+const UPRIGHT_SCREEN_IN: Calibration = { ...MEASURED_SCREEN_UP, upright: true };
+
 /** Built-in calibration for each way the phone can lie; face-down is derived from face-up. */
 export const DEFAULT_CALIBRATIONS: Record<Facing, Calibration> = {
   up: MEASURED_SCREEN_UP,
   down: flipCalibration(MEASURED_SCREEN_UP),
+  upright: UPRIGHT_SCREEN_IN,
 };
+
+/** The upright calibration for the screen toward you ('in') or facing out ('out'). */
+export function uprightCalibration(screen: 'in' | 'out'): Calibration {
+  return screen === 'out' ? { ...flipCalibration(UPRIGHT_SCREEN_IN), upright: true } : UPRIGHT_SCREEN_IN;
+}
 
 /**
  * Which way a flat phone lies, from gravity along the device z axis. iOS reports about
@@ -86,6 +109,16 @@ export function facingFromGravityZ(z: number): Facing | null {
   if (z < -4) return 'up';
   if (z > 4) return 'down';
   return null;
+}
+
+/**
+ * Which way the phone is held, from gravity along device y and z: flat as above, or upright
+ * (portrait, top up: iOS reports about −9.8 along y). Null when neither, e.g. on its side.
+ */
+export function facingFromGravity(y: number, z: number): Facing | null {
+  const flat = facingFromGravityZ(z);
+  if (flat) return flat;
+  return y < -6 ? 'upright' : null;
 }
 
 export interface DetectorOptions {
@@ -201,6 +234,7 @@ export function analyse(samples: Sample[]): MoveEvent {
   let vz = 0;
   let peakVerticalSpeed = 0;
   let minFlatness = Infinity;
+  let minUpright = Infinity;
   let px = 0;
   let py = 0;
   let peakV: Vec = { x: 0, y: 0 };
@@ -215,6 +249,7 @@ export function analyse(samples: Sample[]): MoveEvent {
     vz += ((samples[i].az + samples[i - 1].az) / 2) * dt;
     peakVerticalSpeed = Math.max(peakVerticalSpeed, Math.abs(vz));
     if (samples[i].gz !== undefined) minFlatness = Math.min(minFlatness, Math.abs(samples[i].gz!));
+    if (samples[i].gy !== undefined) minUpright = Math.min(minUpright, Math.abs(samples[i].gy!));
     px += vx * dt;
     py += vy * dt;
     const speed = Math.hypot(vx, vy);
@@ -231,6 +266,7 @@ export function analyse(samples: Sample[]): MoveEvent {
     peakVerticalSpeed,
     peakAccel,
     minFlatness: Number.isFinite(minFlatness) ? minFlatness : 9.8,
+    minUpright: Number.isFinite(minUpright) ? minUpright : 9.8,
     duration,
     distance: Math.hypot(px, py),
     trace: samples,
@@ -271,7 +307,7 @@ export const TILT_LIMIT = 7;
  * flipped rather than pushed.
  */
 export function gestureCell(ev: MoveEvent, cal: Calibration): number | null {
-  if (ev.minFlatness < TILT_LIMIT) return null;
+  if ((cal.upright ? (ev.minUpright ?? 9.8) : ev.minFlatness) < TILT_LIMIT) return null;
   if (ev.peakVerticalSpeed * (ev.verticalGain ?? 1) > ev.peakSpeed) return 5;
   return cellFor(ev.peakV, cal);
 }

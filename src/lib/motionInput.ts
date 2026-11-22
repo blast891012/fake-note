@@ -2,9 +2,10 @@ import {
   DEFAULT_CALIBRATIONS,
   DEFAULT_VERTICAL_GAIN,
   MoveDetector,
-  facingFromGravityZ,
+  facingFromGravity,
   gestureCell,
   straightCell,
+  uprightCalibration,
   type Calibration,
   type Facing,
   type MoveEvent,
@@ -85,6 +86,19 @@ export const cardClassifier: GestureClassifier = (ev, cal, index) =>
 /** Boost for vertical motion (lift = 5): higher makes 5 easier to trigger. */
 export { DEFAULT_VERTICAL_GAIN };
 
+const UPRIGHT_KEY = 'fake-note:upright-screen';
+/** Held upright against the chest: screen toward you ('in') or facing out ('out'). */
+export function getUprightScreen(): 'in' | 'out' {
+  return load<'in' | 'out'>(UPRIGHT_KEY, 'in') === 'out' ? 'out' : 'in';
+}
+export function setUprightScreen(v: 'in' | 'out') {
+  try {
+    localStorage.setItem(UPRIGHT_KEY, JSON.stringify(v));
+  } catch {
+    /* private mode: not saved */
+  }
+}
+
 export function getVerticalGain(): number {
   return load(VERTICAL_GAIN_KEY, DEFAULT_VERTICAL_GAIN);
 }
@@ -140,7 +154,7 @@ export function listenForDigits(
   onStatus?: (status: MotionStatus) => void,
   classify: GestureClassifier = (ev, cal) => gestureCell(ev, cal),
 ): () => void {
-  const cals: Record<Facing, Calibration> = { ...DEFAULT_CALIBRATIONS, ...load(CAL_KEY, {}) };
+  const cals: Record<Facing, Calibration> = { ...DEFAULT_CALIBRATIONS, ...load(CAL_KEY, {}), upright: uprightCalibration(getUprightScreen()) };
   const detector = new MoveDetector({ threshold: getMotionThreshold(), verticalGain: getVerticalGain() });
   let noiseSum = 0; // background shake while settling: running sum / count of the level
   let noiseCount = 0;
@@ -167,6 +181,9 @@ export function listenForDigits(
     const ay = lin?.y ?? (g?.y ?? 0) - gravity.y;
     const az = lin?.z ?? (g?.z ?? 0) - gravity.z;
     const gz = g?.z ?? gravity.z;
+    // Upright, an up/down push runs along gravity and swings the raw reading, so the tilt check
+    // uses the smoothed gravity there.
+    const gy = gravity.y;
 
     level = 0.8 * level + 0.2 * Math.hypot(ax, ay, az);
     if (!ready) {
@@ -196,7 +213,7 @@ export function listenForDigits(
       return;
     }
 
-    const ev = detector.push({ t, ax, ay, az, gz });
+    const ev = detector.push({ t, ax, ay, az, gz, gy });
     if (!ev) {
       // Live level for the debug indicator, so a too-gentle gesture is visible.
       if (!detector.capturing && t - lastReport > 0.2) {
@@ -206,7 +223,8 @@ export function listenForDigits(
       }
       return;
     }
-    const facing = facingFromGravityZ(ev.trace[0]?.gz ?? gz);
+    // Each gesture uses the way the phone is held as it starts: flat (either face) or upright.
+    const facing = facingFromGravity(ev.trace[0]?.gy ?? gy, ev.trace[0]?.gz ?? gz);
     const cell = facing ? classify(ev, cals[facing], digits.length) : null;
     if (cell === null) {
       // Flipped, picked up, or not an accepted direction: not a digit. Wait until the
