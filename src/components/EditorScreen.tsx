@@ -31,6 +31,8 @@ import {
   type MotionMode,
   listenForDigits,
   requestMotionPermission,
+  getUprightScreen,
+  setUprightScreen,
   setMotionThreshold,
   setVerticalGain,
   type MotionStatus,
@@ -1490,6 +1492,16 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
             [
               sensitivityItem(),
               liftBoostItem(),
+              {
+                label: 'Chest Hold',
+                detail: getUprightScreen() === 'out' ? 'Upright at the chest · screen facing out' : 'Upright at the chest · screen toward you',
+                submenu: [
+                  [
+                    { label: 'Screen Toward Me', detail: 'Held against the chest, screen toward you', checked: getUprightScreen() === 'in', onSelect: () => setUprightScreen('in') },
+                    { label: 'Screen Facing Out', detail: 'Held against the chest, screen toward the audience', checked: getUprightScreen() === 'out', onSelect: () => setUprightScreen('out') },
+                  ],
+                ],
+              },
               plateInputItem(),
               {
                 label: 'Scribble Reveal',

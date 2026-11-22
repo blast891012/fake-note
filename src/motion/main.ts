@@ -33,7 +33,7 @@ const numberEl = $('number');
 // v2 keeps one calibration per facing (the v1 value was measured screen-up only).
 const CAL_KEY = 'motion-test:calibration:v2';
 const FACING_KEY = 'motion-test:facing-mode';
-const FACING_LABEL: Record<Facing, string> = { up: '螢幕朝上', down: '背面朝上' };
+const FACING_LABEL: Record<Facing, string> = { up: '螢幕朝上', down: '背面朝上', upright: '直立（胸前）' };
 const OPT_KEY = 'motion-test:threshold';
 
 function load<T>(key: string, fallback: T): T {
