@@ -82,7 +82,8 @@ const MOTION_DEBUG_KEY = 'fake-note:motion-debug';
  * Faint testing indicator while motion input listens: ○ settling (with the current
  * motion level), ● ready, digits read so far, and a brief red dot when a motion was ignored.
  */
-function MotionIndicator({ status, card }: { status: MotionStatus; card?: boolean }) {
+/** `flip`: Flip + Slide's flip so far, L / R, or - for none yet. */
+function MotionIndicator({ status, card, flip }: { status: MotionStatus; card?: boolean; flip?: string }) {
   const [flash, setFlash] = useState(false);
   const flashTimer = useRef<number>();
   useEffect(() => {
@@ -105,7 +106,8 @@ function MotionIndicator({ status, card }: { status: MotionStatus; card?: boolea
         : '';
   return (
     <div className={`motion-indicator ${flash ? 'ignored' : ''}`} aria-hidden="true">
-      {flash ? '●' : dot} {a ?? '_'} {b ?? '_'}
+      {flash ? '●' : dot} {flip !== undefined && `${flip} `}
+      {a ?? '_'} {b ?? '_'}
       {level}
     </div>
   );
@@ -190,6 +192,8 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [drawing, setDrawing] = useState<{ block?: DrawingBlock; offsetY?: number } | null>(null);
   const [motionDrawingsOpen, setMotionDrawingsOpen] = useState<DrawingsKind | null>(null);
+  /** Flip + Slide, for the debug indicator: the flip read so far (L / R), or - for none yet. */
+  const [flipHint, setFlipHint] = useState<string | null>(null);
   const mediaRefs = useRef(new Map<string, HTMLImageElement>());
   const fileInput = useRef<HTMLInputElement>(null);
   const [widthTick, setWidthTick] = useState(0);
@@ -895,9 +899,11 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
         overlay.toast('Draw something in Flip Drawings first');
         return;
       }
+      setFlipHint('-');
       const finish = (d: MotionDrawing | undefined) => {
         stopMotion.current?.();
         stopMotion.current = null;
+        setFlipHint(null);
         setMotionListening(false);
         setMotionStatus(null);
         nav.setMotionInput(false); // one use, then off
@@ -908,6 +914,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
         let group = 0;
         const stopFlip = watchFlip((side) => {
           group = side === 'left' ? 1 : 2;
+          setFlipHint(side === 'left' ? 'L' : 'R');
         });
         const stopSlide = listenForDigits(
           1,
@@ -918,6 +925,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
         stopMotion.current = () => {
           stopFlip();
           stopSlide();
+          setFlipHint(null);
         };
       } else {
         // Slide first (toward a square drawn for either flip), then the flip decides which.
@@ -936,6 +944,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
         stopMotion.current = () => {
           stopSlide();
           stopFlip();
+          setFlipHint(null);
         };
       }
       return;
@@ -2129,7 +2138,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
         onPointerCancel={endPress}
         onContextMenu={(e) => e.preventDefault()}
       />
-      {motionDebug && motionStatus && <MotionIndicator status={motionStatus} card={motionMode === 'card'} />}
+      {motionDebug && motionStatus && <MotionIndicator status={motionStatus} card={motionMode === 'card'} flip={flipHint ?? undefined} />}
       {scribblePending !== null && (
         // Until the first tap the patch stays as it is; that tap starts the change (and nothing else).
         <div className="motion-tap" onClick={releaseScribble} />
