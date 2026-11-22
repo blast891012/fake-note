@@ -55,14 +55,15 @@ export function setMotionThreshold(value: number) {
  * first and turns into the number · card: suit + rank · country: region + country, written
  * as the country's name (the 1–9 keypad also uses this mode) · custom: one move, which writes
  * the drawing made for that direction (Motion Drawings) · custom2: two moves, then the drawing
- * made for that pair.
+ * made for that pair · flip: a flip (left, right, or none) and a slide, in the order Flip Order
+ * says, then the drawing made for them (Flip Drawings).
  */
-export type MotionMode = 'number' | 'impossible' | 'grid' | 'card' | 'country' | 'custom' | 'custom2';
+export type MotionMode = 'number' | 'impossible' | 'grid' | 'card' | 'country' | 'custom' | 'custom2' | 'flip';
 const MODE_KEY = 'fake-note:motion-mode';
 
 export function getMotionMode(): MotionMode {
   const mode = load<MotionMode>(MODE_KEY, 'number');
-  return mode === 'card' || mode === 'impossible' || mode === 'grid' || mode === 'country' || mode === 'custom' || mode === 'custom2' ? mode : 'number';
+  return mode === 'card' || mode === 'impossible' || mode === 'grid' || mode === 'country' || mode === 'custom' || mode === 'custom2' || mode === 'flip' ? mode : 'number';
 }
 
 export function setMotionMode(mode: MotionMode) {
@@ -249,4 +250,106 @@ export function listenForDigits(
   window.addEventListener('devicemotion', onMotion);
   onStatus?.({ kind: 'waiting', digits: [] });
   return stop;
+}
+
+/** Flip + Slide mode: which comes first, the flip or the slide. */
+export type FlipOrder = 'flip' | 'slide';
+const FLIP_ORDER_KEY = 'fake-note:flip-order';
+export function getFlipOrder(): FlipOrder {
+  return load<FlipOrder>(FLIP_ORDER_KEY, 'flip') === 'slide' ? 'slide' : 'flip';
+}
+export function setFlipOrder(v: FlipOrder) {
+  try {
+    localStorage.setItem(FLIP_ORDER_KEY, JSON.stringify(v));
+  } catch {
+    /* private mode: not saved */
+  }
+}
+const FLIP_SWAP_KEY = 'fake-note:flip-swap';
+/** Flip + Slide mode: read left and right flips the other way round. */
+export function getFlipSwap(): boolean {
+  return load<boolean>(FLIP_SWAP_KEY, false) === true;
+}
+export function setFlipSwap(v: boolean) {
+  try {
+    localStorage.setItem(FLIP_SWAP_KEY, JSON.stringify(v));
+  } catch {
+    /* private mode: not saved */
+  }
+}
+
+/** Gravity (m/s²) along an axis that counts as lying on it, or standing on an edge. */
+const FLIP_FLAT = 7;
+/** A flip that takes longer than this (s) from leaving face-down is not one. */
+const FLIP_MAX = 3;
+
+/**
+ * Watches for the phone being turned from face down to face up over its left or right long
+ * edge (Flip + Slide mode). Only a whole flip counts: face down (|gravity z| over 7 m/s², iOS
+ * +9.8) for a moment, then on its side (gravity along x over 7 m/s²), then face up, within 3 s.
+ * Lifting a corner and putting it back, flipping over the top or bottom edge, or turning it face
+ * down are not flips. The side is the edge that leaves the table first: the left edge rising
+ * swings gravity toward device −x (the phone lying face down with its top away, device x points
+ * to your left); Swap Flip Sides reads it the other way round. Returns a function that stops it.
+ */
+export function watchFlip(onFlip: (side: 'left' | 'right') => void): () => void {
+  let state: 'idle' | 'down' | 'turning' = 'idle';
+  let downSince: number | null = null;
+  let turnStart = 0;
+  let peakX = 0;
+  let peakY = 0;
+  const g = { x: 0, y: 0, z: 0 };
+  let primed = false;
+  const onMotion = (e: DeviceMotionEvent) => {
+    const r = e.accelerationIncludingGravity;
+    if (r?.x == null || r.y == null || r.z == null) return;
+    // light smoothing: a flip is quick, but a hand's jolt shouldn't count as gravity
+    if (!primed) {
+      g.x = r.x;
+      g.y = r.y;
+      g.z = r.z;
+      primed = true;
+    }
+    g.x = 0.5 * g.x + 0.5 * r.x;
+    g.y = 0.5 * g.y + 0.5 * r.y;
+    g.z = 0.5 * g.z + 0.5 * r.z;
+    const t = e.timeStamp / 1000;
+    if (state !== 'turning') {
+      if (g.z > FLIP_FLAT) {
+        downSince ??= t;
+        if (t - downSince >= 0.2) state = 'down';
+      } else {
+        downSince = null;
+        if (state === 'down') {
+          state = 'turning';
+          turnStart = t;
+          peakX = 0;
+          peakY = 0;
+        }
+      }
+      if (state !== 'turning') return;
+    }
+    if (Math.abs(g.x) > Math.abs(peakX)) peakX = g.x;
+    if (Math.abs(g.y) > Math.abs(peakY)) peakY = g.y;
+    if (g.z > FLIP_FLAT) {
+      // put back face down: not a flip
+      state = 'down';
+      return;
+    }
+    if (t - turnStart > FLIP_MAX) {
+      state = 'idle';
+      downSince = null;
+      return;
+    }
+    if (g.z < -FLIP_FLAT) {
+      state = 'idle';
+      downSince = null;
+      if (Math.abs(peakX) > FLIP_FLAT && Math.abs(peakX) >= Math.abs(peakY)) {
+        const left = peakX < 0;
+        onFlip(left !== getFlipSwap() ? 'left' : 'right');
+      }
+    }
+  };
+  window.addEventListener('devicemotion', onMotion);
+  return () => window.removeEventListener('devicemotion', onMotion);
 }

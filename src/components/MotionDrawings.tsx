@@ -31,13 +31,20 @@ function Thumb({ d }: { d: MotionDrawing }) {
  * away, ↓ a pull back, the middle a lift). Tapping a square opens the drawing screen; what is
  * drawn there is what that move writes into the note, stroke by stroke.
  *
- * With `pairs` (Custom ×2) there are two levels, in the order the moves are made: the first grid
- * is the first move (each square says how many of its nine are drawn), and tapping one opens the
- * grid of second moves, whose squares hold the drawings (keyed first × 10 + second, 11–99).
+ * With two levels (Custom ×2's pairs, Flip + Slide's flips) the first grid picks a group (each
+ * square says how many of its nine are drawn) and tapping one opens that group's grid of slides,
+ * whose squares hold the drawings, keyed group × 10 + slide: Custom ×2 the first move (11–99),
+ * Flip + Slide the flip (0 none, 1 left, 2 right).
  */
-export default function MotionDrawings({ pairs = false, onClose }: { pairs?: boolean; onClose: () => void }) {
+export type DrawingsKind = 'single' | 'pairs' | 'flip';
+const FLIP_LABELS: Record<number, string> = { 0: 'No Flip', 1: 'Flip Left', 2: 'Flip Right' };
+
+export default function MotionDrawings({ kind = 'single', onClose }: { kind?: DrawingsKind; onClose: () => void }) {
   const { data, actions } = useStore();
-  const key = pairs ? 'motionDrawings2' : 'motionDrawings';
+  const pairs = kind !== 'single';
+  const key = kind === 'pairs' ? 'motionDrawings2' : kind === 'flip' ? 'flipDrawings' : 'motionDrawings';
+  const groups: number[] = kind === 'flip' ? [0, 1, 2] : [...MOTION_CELLS];
+  const groupLabel = (g: number) => (kind === 'flip' ? FLIP_LABELS[g] : CELL_LABELS[g]);
   const drawings = data.settings[key] ?? {};
   const [first, setFirst] = useState<number | null>(null);
   const [editing, setEditing] = useState<number | null>(null);
@@ -67,7 +74,7 @@ export default function MotionDrawings({ pairs = false, onClose }: { pairs?: boo
           <BackButton onClick={() => (pairs && first !== null ? setFirst(null) : onClose())} />
         </div>
         <div className="topbar-title visible">
-          {!pairs ? 'Motion Drawings' : first === null ? 'First Move' : `${CELL_LABELS[first]} then…`}
+          {!pairs ? 'Motion Drawings' : first === null ? (kind === 'flip' ? 'Flip Drawings' : 'First Move') : kind === 'flip' ? groupLabel(first) : `${CELL_LABELS[first]} then…`}
         </div>
         <div className="topbar-side right" />
       </div>
@@ -76,18 +83,22 @@ export default function MotionDrawings({ pairs = false, onClose }: { pairs?: boo
           {!pairs
             ? 'Tap a square and draw what that move shows. In Custom motion mode it is drawn into the note stroke by stroke.'
             : choosingFirst
-              ? 'Pick the first move, then draw what each second move after it shows. In Custom ×2 mode the drawing appears once both moves are in.'
-              : `Second move after ${CELL_LABELS[first!]}: tap a square and draw what this pair shows.`}
+              ? kind === 'flip'
+                ? 'Pick the flip, then draw what each slide with it shows. In Flip + Slide mode the drawing appears once the flip and the slide are in (with Slide, then Flip there is always a flip, so No Flip is not used).'
+                : 'Pick the first move, then draw what each second move after it shows. In Custom ×2 mode the drawing appears once both moves are in.'
+              : kind === 'flip'
+                ? `Slides with ${groupLabel(first!)}: tap a square and draw what it shows.`
+                : `Second move after ${CELL_LABELS[first!]}: tap a square and draw what this pair shows.`}
         </p>
         <div className="motion-grid">
-          {MOTION_CELLS.map((cell) => {
+          {(choosingFirst ? groups : [...MOTION_CELLS]).map((cell) => {
             if (choosingFirst) {
               const n = drawnUnder(cell);
               const firstDrawn = MOTION_CELLS.map((b) => drawings[cell * 10 + b]).find((d) => hasInk(d));
               return (
                 <button key={cell} className="motion-cell" onClick={() => setFirst(cell)}>
                   {firstDrawn ? <Thumb d={firstDrawn} /> : <span className="motion-cell-plus">+</span>}
-                  <span className="motion-cell-label">{CELL_LABELS[cell]}</span>
+                  <span className="motion-cell-label">{groupLabel(cell)}</span>
                   <span className="motion-cell-count">{n}/9</span>
                 </button>
               );
@@ -96,7 +107,7 @@ export default function MotionDrawings({ pairs = false, onClose }: { pairs?: boo
             return (
               <button key={cell} className="motion-cell" onClick={() => setEditing(code)}>
                 {hasInk(drawings[code]) ? <Thumb d={drawings[code]} /> : <span className="motion-cell-plus">+</span>}
-                <span className="motion-cell-label">{pairs ? `${CELL_LABELS[first!]} ${CELL_LABELS[cell]}` : CELL_LABELS[cell]}</span>
+                <span className="motion-cell-label">{kind === 'pairs' ? `${CELL_LABELS[first!]} ${CELL_LABELS[cell]}` : CELL_LABELS[cell]}</span>
               </button>
             );
           })}
