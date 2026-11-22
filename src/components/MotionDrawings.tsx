@@ -29,44 +29,77 @@ function Thumb({ d }: { d: MotionDrawing }) {
 /**
  * Motion Drawings: a 3 × 3 grid, one square per motion direction (as on a keypad: ↑ is a push
  * away, ↓ a pull back, the middle a lift). Tapping a square opens the drawing screen; what is
- * drawn there is what that move writes into the note, stroke by stroke, in Custom motion mode.
+ * drawn there is what that move writes into the note, stroke by stroke.
+ *
+ * With `pairs` (Custom ×2) there are two levels, in the order the moves are made: the first grid
+ * is the first move (each square says how many of its nine are drawn), and tapping one opens the
+ * grid of second moves, whose squares hold the drawings (keyed first × 10 + second, 11–99).
  */
-export default function MotionDrawings({ onClose }: { onClose: () => void }) {
+export default function MotionDrawings({ pairs = false, onClose }: { pairs?: boolean; onClose: () => void }) {
   const { data, actions } = useStore();
-  const drawings = data.settings.motionDrawings ?? {};
+  const key = pairs ? 'motionDrawings2' : 'motionDrawings';
+  const drawings = data.settings[key] ?? {};
+  const [first, setFirst] = useState<number | null>(null);
   const [editing, setEditing] = useState<number | null>(null);
 
-  const save = (cell: number, strokes: Stroke[] | null) => {
+  const save = (code: number, strokes: Stroke[] | null) => {
     const next = { ...drawings };
-    if (strokes && strokes.some((s) => s.tool !== 'eraser')) next[cell] = { strokes, canvasWidth: window.innerWidth };
-    else delete next[cell];
-    actions.settings({ motionDrawings: next });
+    if (strokes && strokes.some((s) => s.tool !== 'eraser')) next[code] = { strokes, canvasWidth: window.innerWidth };
+    else delete next[code];
+    actions.settings({ [key]: next });
   };
 
-  const initial = (cell: number): DrawingBlock | undefined => {
-    const d = drawings[cell];
+  const initial = (code: number): DrawingBlock | undefined => {
+    const d = drawings[code];
     if (!hasInk(d)) return undefined;
-    return { id: `motion-${cell}`, type: 'drawing', strokes: drawingFor(d, window.innerWidth), canvasWidth: window.innerWidth, fullCanvas: true, src: '', width: 0, height: 0 };
+    return { id: `motion-${code}`, type: 'drawing', strokes: drawingFor(d, window.innerWidth), canvasWidth: window.innerWidth, fullCanvas: true, src: '', width: 0, height: 0 };
   };
+
+  // Which level is showing: the drawings (single, or a first move's nine), or the first moves.
+  const choosingFirst = pairs && first === null;
+  const codeFor = (cell: number) => (pairs ? (first ?? 0) * 10 + cell : cell);
+  const drawnUnder = (a: number) => MOTION_CELLS.filter((b) => hasInk(drawings[a * 10 + b])).length;
 
   return (
     <div className="motion-drawings">
       <div className="topbar">
         <div className="topbar-side">
-          <BackButton onClick={onClose} />
+          <BackButton onClick={() => (pairs && first !== null ? setFirst(null) : onClose())} />
         </div>
-        <div className="topbar-title visible">Motion Drawings</div>
+        <div className="topbar-title visible">
+          {!pairs ? 'Motion Drawings' : first === null ? 'First Move' : `${CELL_LABELS[first]} then…`}
+        </div>
         <div className="topbar-side right" />
       </div>
       <div className="motion-drawings-body">
-        <p className="motion-drawings-hint">Tap a square and draw what that move shows. In Custom motion mode it is drawn into the note stroke by stroke.</p>
+        <p className="motion-drawings-hint">
+          {!pairs
+            ? 'Tap a square and draw what that move shows. In Custom motion mode it is drawn into the note stroke by stroke.'
+            : choosingFirst
+              ? 'Pick the first move, then draw what each second move after it shows. In Custom ×2 mode the drawing appears once both moves are in.'
+              : `Second move after ${CELL_LABELS[first!]}: tap a square and draw what this pair shows.`}
+        </p>
         <div className="motion-grid">
-          {MOTION_CELLS.map((cell) => (
-            <button key={cell} className="motion-cell" onClick={() => setEditing(cell)}>
-              {hasInk(drawings[cell]) ? <Thumb d={drawings[cell]} /> : <span className="motion-cell-plus">+</span>}
-              <span className="motion-cell-label">{CELL_LABELS[cell]}</span>
-            </button>
-          ))}
+          {MOTION_CELLS.map((cell) => {
+            if (choosingFirst) {
+              const n = drawnUnder(cell);
+              const firstDrawn = MOTION_CELLS.map((b) => drawings[cell * 10 + b]).find((d) => hasInk(d));
+              return (
+                <button key={cell} className="motion-cell" onClick={() => setFirst(cell)}>
+                  {firstDrawn ? <Thumb d={firstDrawn} /> : <span className="motion-cell-plus">+</span>}
+                  <span className="motion-cell-label">{CELL_LABELS[cell]}</span>
+                  <span className="motion-cell-count">{n}/9</span>
+                </button>
+              );
+            }
+            const code = codeFor(cell);
+            return (
+              <button key={cell} className="motion-cell" onClick={() => setEditing(code)}>
+                {hasInk(drawings[code]) ? <Thumb d={drawings[code]} /> : <span className="motion-cell-plus">+</span>}
+                <span className="motion-cell-label">{pairs ? `${CELL_LABELS[first!]} ${CELL_LABELS[cell]}` : CELL_LABELS[cell]}</span>
+              </button>
+            );
+          })}
         </div>
       </div>
       {editing !== null && (

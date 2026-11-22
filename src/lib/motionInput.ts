@@ -53,14 +53,15 @@ export function setMotionThreshold(value: number) {
  * number: two digits · impossible / grid: same, but 「不可能」 or a 1–9 keypad is written
  * first and turns into the number · card: suit + rank · country: region + country, written
  * as the country's name (the 1–9 keypad also uses this mode) · custom: one move, which writes
- * the drawing made for that direction (Motion Drawings).
+ * the drawing made for that direction (Motion Drawings) · custom2: two moves, then the drawing
+ * made for that pair.
  */
-export type MotionMode = 'number' | 'impossible' | 'grid' | 'card' | 'country' | 'custom';
+export type MotionMode = 'number' | 'impossible' | 'grid' | 'card' | 'country' | 'custom' | 'custom2';
 const MODE_KEY = 'fake-note:motion-mode';
 
 export function getMotionMode(): MotionMode {
   const mode = load<MotionMode>(MODE_KEY, 'number');
-  return mode === 'card' || mode === 'impossible' || mode === 'grid' || mode === 'country' || mode === 'custom' ? mode : 'number';
+  return mode === 'card' || mode === 'impossible' || mode === 'grid' || mode === 'country' || mode === 'custom' || mode === 'custom2' ? mode : 'number';
 }
 
 export function setMotionMode(mode: MotionMode) {
