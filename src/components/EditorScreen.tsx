@@ -1726,6 +1726,8 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
             ]
           : []),
       ],
+      ...(DEV
+        ? [
       data.templates.map((t) => ({
         label: t.title,
         detail: `${t.items.length} items · ${t.forced}`,
@@ -1750,6 +1752,8 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
         detail: `Preset · ${preset.items.length} items`,
         onSelect: () => setTemplateForm({ preset }),
       })),
+          ]
+        : []),
     ]);
   };
 
