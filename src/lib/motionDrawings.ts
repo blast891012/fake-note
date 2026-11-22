@@ -1,4 +1,5 @@
 import type { Stroke } from '../types';
+import { gestureCell, tableAngle, type Calibration, type MoveEvent } from '../motion/detector';
 
 /** A drawing for one motion direction, as drawn full screen: strokes in screen coordinates. */
 export interface MotionDrawing {
@@ -33,4 +34,33 @@ export const MS_PER_POINT = 8;
 export const MS_BETWEEN = 140;
 export function replayLength(strokes: Stroke[]): number {
   return strokes.reduce((t, s) => t + (s.points.length / 3) * MS_PER_POINT + MS_BETWEEN, 0);
+}
+
+/** Table angle (degrees, 0 = right, 90 = forward) of each push direction's cell. */
+const CELL_ANGLE: Record<number, number> = { 6: 0, 3: 45, 2: 90, 1: 135, 4: 180, 7: -135, 8: -90, 9: -45 };
+/** A push is read as an allowed direction at most this far (degrees) from it. */
+export const SNAP_LIMIT = 67.5;
+
+/**
+ * The cell for a move when only `allowed` cells mean something (those with a drawing): a push
+ * goes to the nearest allowed direction, so with only ↑ ↓ ← → drawn a slightly slanted push
+ * still counts instead of reading as a diagonal and being ignored. A lift counts only if 5 is
+ * allowed; null (ignored, to be redone) when the phone tilted or nothing allowed is near.
+ */
+export function nearestCell(ev: MoveEvent, cal: Calibration, allowed: number[]): number | null {
+  const cell = gestureCell(ev, cal);
+  if (cell === null) return null;
+  if (cell === 5) return allowed.includes(5) ? 5 : null;
+  const angle = tableAngle(ev.peakV, cal);
+  let best: number | null = null;
+  let bestDist = SNAP_LIMIT;
+  for (const c of allowed) {
+    if (c === 5) continue;
+    const d = Math.abs(((angle - CELL_ANGLE[c] + 540) % 360) - 180);
+    if (d <= bestDist) {
+      bestDist = d;
+      best = c;
+    }
+  }
+  return best;
 }

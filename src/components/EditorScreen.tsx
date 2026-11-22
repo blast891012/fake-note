@@ -13,8 +13,7 @@ import { uid } from '../lib/id';
 import { longDate } from '../lib/date';
 import { isNoteEmpty, lineBlocks, noteText, noteTitle } from '../lib/note';
 import { drawStroke, drawingOriginY, exportDrawing, loadImageFile } from '../lib/drawing';
-import { MS_BETWEEN, MS_PER_POINT, MOTION_CELLS, drawingFor, hasInk, type MotionDrawing } from '../lib/motionDrawings';
-import { gestureCell } from '../motion/detector';
+import { MS_BETWEEN, MS_PER_POINT, MOTION_CELLS, drawingFor, hasInk, nearestCell, type MotionDrawing } from '../lib/motionDrawings';
 import { hashPassword } from '../lib/crypto';
 import { useKeyboardInset } from '../lib/useKeyboardInset';
 import {
@@ -858,7 +857,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
     const mode = getMotionMode();
     setMotionModeState(mode);
     if (mode === 'custom') {
-      // One move: the drawing made for its direction. Directions with nothing drawn are ignored.
+      // One move: the drawing made for its direction. A push counts as the nearest drawn direction.
       const drawings = data.settings.motionDrawings ?? {};
       if (!Object.values(drawings).some((d) => hasInk(d))) {
         setMotionListening(false);
@@ -875,16 +874,13 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
           revealCustomRef.current(drawings[cell]);
         },
         setMotionStatus,
-        (ev, cal) => {
-          const cell = gestureCell(ev, cal);
-          return cell !== null && hasInk(drawings[cell]) ? cell : null;
-        },
+        (ev, cal) => nearestCell(ev, cal, MOTION_CELLS.filter((c) => hasInk(drawings[c]))),
       );
       return;
     }
     if (mode === 'custom2') {
       // Two moves, then the drawing for that pair (first × 10 + second). Nothing shows in between.
-      // A move that cannot lead to a drawn pair is ignored, so it can be redone.
+      // Each push counts as the nearest direction that can still lead to a drawn pair.
       const drawings = data.settings.motionDrawings2 ?? {};
       if (!Object.values(drawings).some((d) => hasInk(d))) {
         setMotionListening(false);
@@ -903,14 +899,12 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
         },
         setMotionStatus,
         (ev, cal, index) => {
-          const cell = gestureCell(ev, cal);
-          if (cell === null) return null;
           if (index === 0) {
-            if (!MOTION_CELLS.some((b) => hasInk(drawings[cell * 10 + b]))) return null;
-            firstMove = cell;
+            const cell = nearestCell(ev, cal, MOTION_CELLS.filter((a) => MOTION_CELLS.some((b) => hasInk(drawings[a * 10 + b]))));
+            if (cell !== null) firstMove = cell;
             return cell;
           }
-          return hasInk(drawings[firstMove * 10 + cell]) ? cell : null;
+          return nearestCell(ev, cal, MOTION_CELLS.filter((b) => hasInk(drawings[firstMove * 10 + b])));
         },
       );
       return;
