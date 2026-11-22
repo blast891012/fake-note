@@ -1465,3 +1465,68 @@ textarea {
 .block.media.drawing.reel + .block.media.drawing.reel {
   margin-top: 150px;
 }
+
+/* Custom motion: a drawing drawn in stroke by stroke over its block. */
+.block.media .replay-canvas {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+
+/* Motion Drawings: one square per motion direction, laid out like a keypad. */
+.motion-drawings {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  background: var(--paper);
+  animation: sheet-up 0.35s var(--ease);
+}
+.motion-drawings-body {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+  padding: calc(var(--safe-top) + 64px) 16px calc(var(--safe-bottom) + 24px);
+}
+.motion-drawings-hint {
+  margin: 0 4px 14px;
+  color: var(--secondary);
+  font-size: 15px;
+  line-height: 1.35;
+}
+.motion-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+.motion-cell {
+  position: relative;
+  aspect-ratio: 9 / 16;
+  border: 1px solid var(--separator);
+  border-radius: 12px;
+  background: var(--paper);
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.motion-cell canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.motion-cell-plus {
+  font-size: 34px;
+  color: var(--secondary);
+}
+.motion-cell-label {
+  position: absolute;
+  left: 8px;
+  top: 6px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--accent);
+}
