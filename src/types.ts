@@ -118,6 +118,8 @@ export interface Settings {
   activeTemplateId: string;
   /** Custom motion mode: a drawing per direction (keypad cell 1–9), strokes in screen coordinates. */
   motionDrawings?: Record<number, { strokes: Stroke[]; canvasWidth: number }>;
+  /** Custom ×2 motion mode: a drawing per pair of moves, keyed first × 10 + second (11–99). */
+  motionDrawings2?: Record<number, { strokes: Stroke[]; canvasWidth: number }>;
 }
 
 export interface AppData {

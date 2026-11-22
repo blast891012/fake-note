@@ -13,7 +13,7 @@ import { uid } from '../lib/id';
 import { longDate } from '../lib/date';
 import { isNoteEmpty, lineBlocks, noteText, noteTitle } from '../lib/note';
 import { drawStroke, drawingOriginY, exportDrawing, loadImageFile } from '../lib/drawing';
-import { MS_BETWEEN, MS_PER_POINT, drawingFor, hasInk } from '../lib/motionDrawings';
+import { MS_BETWEEN, MS_PER_POINT, MOTION_CELLS, drawingFor, hasInk, type MotionDrawing } from '../lib/motionDrawings';
 import { gestureCell } from '../motion/detector';
 import { hashPassword } from '../lib/crypto';
 import { useKeyboardInset } from '../lib/useKeyboardInset';
@@ -183,7 +183,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
   const lastFocus = useRef<Focus | null>(null);
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [drawing, setDrawing] = useState<{ block?: DrawingBlock; offsetY?: number } | null>(null);
-  const [motionDrawingsOpen, setMotionDrawingsOpen] = useState(false);
+  const [motionDrawingsOpen, setMotionDrawingsOpen] = useState<'single' | 'pairs' | null>(null);
   const mediaRefs = useRef(new Map<string, HTMLImageElement>());
   const fileInput = useRef<HTMLInputElement>(null);
   const [widthTick, setWidthTick] = useState(0);
@@ -664,12 +664,12 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
   }, [replay]);
 
   /**
-   * Draws the drawing made for motion direction `cell` into the note, where it was drawn on the
-   * screen: on top of the drawing on screen if there is one, otherwise as its own block.
+   * Draws a custom motion drawing into the note, where it was drawn on the screen: on top of the
+   * drawing on screen if there is one, otherwise as its own block.
    */
-  const revealCustom = (cell: number) => {
+  const revealCustom = (d: MotionDrawing | undefined) => {
     const w = window.innerWidth;
-    const screen = drawingFor(data.settings.motionDrawings?.[cell], w);
+    const screen = drawingFor(d, w);
     if (!screen.length) return;
     enterViewMode();
     const target = visibleDrawing();
@@ -872,12 +872,45 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
           setMotionListening(false);
           setMotionStatus(null);
           nav.setMotionInput(false); // one use, then off
-          revealCustomRef.current(cell);
+          revealCustomRef.current(drawings[cell]);
         },
         setMotionStatus,
         (ev, cal) => {
           const cell = gestureCell(ev, cal);
           return cell !== null && hasInk(drawings[cell]) ? cell : null;
+        },
+      );
+      return;
+    }
+    if (mode === 'custom2') {
+      // Two moves, then the drawing for that pair (first × 10 + second). Nothing shows in between.
+      // A move that cannot lead to a drawn pair is ignored, so it can be redone.
+      const drawings = data.settings.motionDrawings2 ?? {};
+      if (!Object.values(drawings).some((d) => hasInk(d))) {
+        setMotionListening(false);
+        overlay.toast('Draw something in Motion Drawings ×2 first');
+        return;
+      }
+      let firstMove = 0;
+      stopMotion.current = listenForDigits(
+        2,
+        ([a, b]) => {
+          stopMotion.current = null;
+          setMotionListening(false);
+          setMotionStatus(null);
+          nav.setMotionInput(false); // one use, then off
+          revealCustomRef.current(drawings[a * 10 + b]);
+        },
+        setMotionStatus,
+        (ev, cal, index) => {
+          const cell = gestureCell(ev, cal);
+          if (cell === null) return null;
+          if (index === 0) {
+            if (!MOTION_CELLS.some((b) => hasInk(drawings[cell * 10 + b]))) return null;
+            firstMove = cell;
+            return cell;
+          }
+          return hasInk(drawings[firstMove * 10 + cell]) ? cell : null;
         },
       );
       return;
@@ -1592,7 +1625,9 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
                 ? 'Country · region, then country'
                 : current === 'custom'
                   ? 'Custom · your drawing for the move'
-                  : 'Number · two digits',
+                  : current === 'custom2'
+                    ? 'Custom ×2 · your drawing for the two moves'
+                    : 'Number · two digits',
       submenu: [
         [
           { label: 'Number', detail: 'Two digits 11–99 (forced note)', checked: current === 'number', onSelect: pick('number') },
@@ -1616,12 +1651,18 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
           },
           { label: 'Card', detail: '2 ♠ · 4 ♥ · 6 ♣ · 8 ♦, then 1–9 (1 = A)', checked: current === 'card', onSelect: pick('card') },
           { label: 'Custom', detail: 'One move draws what you drew for it', checked: current === 'custom', onSelect: pick('custom') },
+          { label: 'Custom ×2', detail: 'Two moves, then what you drew for the pair', checked: current === 'custom2', onSelect: pick('custom2') },
         ],
         [
           {
             label: 'Motion Drawings',
             detail: `${Object.values(data.settings.motionDrawings ?? {}).filter((d) => hasInk(d)).length} of 9 drawn · for Custom`,
-            onSelect: () => setMotionDrawingsOpen(true),
+            onSelect: () => setMotionDrawingsOpen('single'),
+          },
+          {
+            label: 'Motion Drawings ×2',
+            detail: `${Object.values(data.settings.motionDrawings2 ?? {}).filter((d) => hasInk(d)).length} of 81 drawn · for Custom ×2`,
+            onSelect: () => setMotionDrawingsOpen('pairs'),
           },
         ],
       ],
@@ -2165,7 +2206,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
         />
       )}
       {picker && <MagicPicker onDone={onPicked} onCancel={() => setPicker(false)} single={scribbleIndex() >= 0} />}
-      {motionDrawingsOpen && <MotionDrawings onClose={() => setMotionDrawingsOpen(false)} />}
+      {motionDrawingsOpen && <MotionDrawings pairs={motionDrawingsOpen === 'pairs'} onClose={() => setMotionDrawingsOpen(null)} />}
       {drawing && (
         <DrawingEditor
           initial={drawing.block}
