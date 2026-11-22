@@ -4,6 +4,7 @@ import { useNav } from '../nav';
 import { useOverlay, type MenuItem } from './Overlay';
 import { BackButton, GlassButton, TopBar } from './Chrome';
 import DrawingEditor from './DrawingEditor';
+import MotionDrawings from './MotionDrawings';
 import MagicPicker from './MagicPicker';
 import TemplateForm from './TemplateForm';
 import { Check, Checklist, Compose, Ellipsis, Folder, Lock, LockOpen, Markup, Paperclip, Pin, PinSlash, Plus, ShareIcon, Trash, Undo } from './Icons';
@@ -11,7 +12,9 @@ import type { Block, DrawingBlock, ForceTemplate, LineBlock, Note, Stroke } from
 import { uid } from '../lib/id';
 import { longDate } from '../lib/date';
 import { isNoteEmpty, lineBlocks, noteText, noteTitle } from '../lib/note';
-import { drawingOriginY, exportDrawing, loadImageFile } from '../lib/drawing';
+import { drawStroke, drawingOriginY, exportDrawing, loadImageFile } from '../lib/drawing';
+import { MS_BETWEEN, MS_PER_POINT, drawingFor, hasInk } from '../lib/motionDrawings';
+import { gestureCell } from '../motion/detector';
 import { hashPassword } from '../lib/crypto';
 import { useKeyboardInset } from '../lib/useKeyboardInset';
 import {
@@ -180,6 +183,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
   const lastFocus = useRef<Focus | null>(null);
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [drawing, setDrawing] = useState<{ block?: DrawingBlock; offsetY?: number } | null>(null);
+  const [motionDrawingsOpen, setMotionDrawingsOpen] = useState(false);
   const mediaRefs = useRef(new Map<string, HTMLImageElement>());
   const fileInput = useRef<HTMLInputElement>(null);
   const [widthTick, setWidthTick] = useState(0);
@@ -587,6 +591,128 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
     return block.id;
   };
 
+  // ----- custom motion: the drawing made for a direction, drawn in stroke by stroke -----
+
+  /**
+   * A drawing being drawn in: its new strokes (in block `id`'s coordinates) are replayed on a
+   * canvas laid over the block. `hide` keeps the block's own picture hidden meanwhile (a new
+   * block); `then` is the block to commit when the replay ends (strokes added to a drawing).
+   */
+  const [replay, setReplay] = useState<{
+    id: string;
+    strokes: Stroke[];
+    canvasWidth: number;
+    origin: number;
+    height: number;
+    hide: boolean;
+    then?: DrawingBlock;
+  } | null>(null);
+  const replayCanvas = useRef<HTMLCanvasElement>(null);
+  const commitRef = useRef(commit);
+  commitRef.current = commit;
+  useEffect(() => {
+    if (!replay) return;
+    const c = replayCanvas.current;
+    const img = mediaRefs.current.get(replay.id);
+    if (!c || !img) {
+      setReplay(null);
+      return;
+    }
+    const rect = img.getBoundingClientRect();
+    const k = rect.width / (replay.canvasWidth || rect.width);
+    const dpr = window.devicePixelRatio || 1;
+    const cssH = Math.max(rect.height, replay.height * k);
+    c.style.width = `${rect.width}px`;
+    c.style.height = `${cssH}px`;
+    c.width = Math.round(rect.width * dpr);
+    c.height = Math.round(cssH * dpr);
+    const ctx = c.getContext('2d');
+    if (!ctx) return;
+    // When each stroke starts, and how long it takes (see MS_PER_POINT).
+    let at = 0;
+    const times = replay.strokes.map((st) => {
+      const start = at;
+      const dur = (st.points.length / 3) * MS_PER_POINT;
+      at += dur + MS_BETWEEN;
+      return { start, dur };
+    });
+    const total = at;
+    const t0 = performance.now();
+    let raf = 0;
+    const tick = () => {
+      const t = performance.now() - t0;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, c.width, c.height);
+      ctx.setTransform(dpr * k, 0, 0, dpr * k, 0, -replay.origin * dpr * k);
+      replay.strokes.forEach((st, i) => {
+        const { start, dur } = times[i];
+        if (t < start) return;
+        const n = st.points.length / 3;
+        const shown = t >= start + dur ? n : Math.max(1, Math.ceil(((t - start) / dur) * n));
+        drawStroke(ctx, shown === n ? st : { ...st, points: st.points.slice(0, shown * 3) });
+      });
+      if (t < total) {
+        raf = requestAnimationFrame(tick);
+        return;
+      }
+      const then = replay.then;
+      if (then) commitRef.current(blocksRef.current.map((b) => (b.id === then.id ? then : b)));
+      setReplay(null);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [replay]);
+
+  /**
+   * Draws the drawing made for motion direction `cell` into the note, where it was drawn on the
+   * screen: on top of the drawing on screen if there is one, otherwise as its own block.
+   */
+  const revealCustom = (cell: number) => {
+    const w = window.innerWidth;
+    const screen = drawingFor(data.settings.motionDrawings?.[cell], w);
+    if (!screen.length) return;
+    enterViewMode();
+    const target = visibleDrawing();
+    const img = target ? mediaRefs.current.get(target.id) : undefined;
+    if (target && img) {
+      const rect = img.getBoundingClientRect();
+      const k = rect.width / (target.canvasWidth || rect.width);
+      const origin = drawingOriginY(target.strokes, !target.fullCanvas);
+      let added = screen.map((st) => ({
+        ...st,
+        width: st.width / k,
+        points: st.points.map((v, i) => (i % 3 === 0 ? (v - rect.left) / k : i % 3 === 1 ? (v - rect.top) / k + origin : v)),
+      }));
+      // As with handwriting: never reach above the existing ink's top (the picture would grow up).
+      if (!target.fullCanvas) {
+        let minAdded = Infinity;
+        for (const st of added) for (let i = 1; i < st.points.length; i += 3) minAdded = Math.min(minAdded, st.points[i] - st.width);
+        const lift = origin - minAdded;
+        if (lift > 0) added = added.map((st) => ({ ...st, points: st.points.map((v, i) => (i % 3 === 1 ? v + lift : v)) }));
+      }
+      const strokes = [...target.strokes, ...added];
+      const out = exportDrawing(strokes, target.canvasWidth, !target.fullCanvas);
+      if (out) {
+        setReplay({ id: target.id, strokes: added, canvasWidth: target.canvasWidth, origin, height: out.height, hide: false, then: { ...target, strokes, ...out } });
+        return;
+      }
+    }
+    const emptyNote = blocks.length === 1 && isLine(blocks[0]) && !blocks[0].text;
+    let block = placedDrawing(screen, w, emptyNote);
+    if (!block) {
+      const contentTop = scrollRef.current ? parseFloat(getComputedStyle(scrollRef.current).paddingTop) || 0 : 0;
+      const strokes = screen.map((st) => ({ ...st, points: st.points.map((v, i) => (i % 3 === 1 ? v - contentTop : v)) }));
+      const out = exportDrawing(strokes, w, false);
+      if (!out) return;
+      block = { id: uid(), type: 'drawing', strokes, canvasWidth: w, fullCanvas: true, ...out };
+    }
+    if (emptyNote) commit([block, blocks[0]]);
+    else insertMedia([block], false);
+    setReplay({ id: block.id, strokes: block.strokes, canvasWidth: w, origin: 0, height: block.height, hide: true });
+  };
+  const revealCustomRef = useRef(revealCustom);
+  revealCustomRef.current = revealCustom;
+
   /** Swaps the handwriting written by writeHandwriting (token) for `text`, in the same place. */
   const replaceHandwriting = (token: string | null, text: string) => {
     const [id, range] = (token ?? '').split('@');
@@ -731,6 +857,31 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
     setMotionListening(true);
     const mode = getMotionMode();
     setMotionModeState(mode);
+    if (mode === 'custom') {
+      // One move: the drawing made for its direction. Directions with nothing drawn are ignored.
+      const drawings = data.settings.motionDrawings ?? {};
+      if (!Object.values(drawings).some((d) => hasInk(d))) {
+        setMotionListening(false);
+        overlay.toast('Draw something in Motion Drawings first');
+        return;
+      }
+      stopMotion.current = listenForDigits(
+        1,
+        ([cell]) => {
+          stopMotion.current = null;
+          setMotionListening(false);
+          setMotionStatus(null);
+          nav.setMotionInput(false); // one use, then off
+          revealCustomRef.current(cell);
+        },
+        setMotionStatus,
+        (ev, cal) => {
+          const cell = gestureCell(ev, cal);
+          return cell !== null && hasInk(drawings[cell]) ? cell : null;
+        },
+      );
+      return;
+    }
     // Impossible / Grid mode: 「不可能」 or a 1–9 keypad appears now and turns into the number
     // when both gestures are in.
     const flip = getRevealMode() === 'flipbook';
@@ -1439,7 +1590,9 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
               ? 'Grid · 1–9 keypad → two digits'
               : current === 'country'
                 ? 'Country · region, then country'
-                : 'Number · two digits',
+                : current === 'custom'
+                  ? 'Custom · your drawing for the move'
+                  : 'Number · two digits',
       submenu: [
         [
           { label: 'Number', detail: 'Two digits 11–99 (forced note)', checked: current === 'number', onSelect: pick('number') },
@@ -1462,6 +1615,14 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
             onSelect: pick('country'),
           },
           { label: 'Card', detail: '2 ♠ · 4 ♥ · 6 ♣ · 8 ♦, then 1–9 (1 = A)', checked: current === 'card', onSelect: pick('card') },
+          { label: 'Custom', detail: 'One move draws what you drew for it', checked: current === 'custom', onSelect: pick('custom') },
+        ],
+        [
+          {
+            label: 'Motion Drawings',
+            detail: `${Object.values(data.settings.motionDrawings ?? {}).filter((d) => hasInk(d)).length} of 9 drawn · for Custom`,
+            onSelect: () => setMotionDrawingsOpen(true),
+          },
         ],
       ],
     };
@@ -1882,6 +2043,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
             if (!isLine(b)) {
               return (
                 <div key={b.id} className={`block media ${b.type}`} onClick={() => void mediaTap(i)}>
+                  {replay?.id === b.id && <canvas ref={replayCanvas} className="ink replay-canvas" />}
                   {scribbleFade?.id === b.id && (
                     <img
                       key={scribbleFade.key}
@@ -1899,7 +2061,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
                       else mediaRefs.current.delete(b.id);
                     }}
                     className={b.type === 'drawing' ? 'ink' : ''}
-                    style={{ aspectRatio: `${b.width} / ${b.height}` }}
+                    style={{ aspectRatio: `${b.width} / ${b.height}`, ...(replay?.id === b.id && replay.hide && { visibility: 'hidden' }) }}
                   />
                 </div>
               );
@@ -2003,6 +2165,7 @@ function NoteEditor({ note, autoFocus }: { note: Note; autoFocus?: boolean }) {
         />
       )}
       {picker && <MagicPicker onDone={onPicked} onCancel={() => setPicker(false)} single={scribbleIndex() >= 0} />}
+      {motionDrawingsOpen && <MotionDrawings onClose={() => setMotionDrawingsOpen(false)} />}
       {drawing && (
         <DrawingEditor
           initial={drawing.block}

@@ -116,6 +116,8 @@ export interface Settings {
   passwordHash: string | null;
   passwordHint: string;
   activeTemplateId: string;
+  /** Custom motion mode: a drawing per direction (keypad cell 1–9), strokes in screen coordinates. */
+  motionDrawings?: Record<number, { strokes: Stroke[]; canvasWidth: number }>;
 }
 
 export interface AppData {
