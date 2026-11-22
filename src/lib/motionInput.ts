@@ -284,6 +284,24 @@ const FLIP_FLAT = 7;
 const FLIP_MAX = 3;
 
 /**
+ * When a flip counts: 0 = a whole flip to face up; otherwise as soon as the phone, still more or
+ * less face down, is lifted over its left or right edge past this many degrees (90 = on its side).
+ */
+export const FLIP_TRIGGERS = [0, 90, 60, 45] as const;
+const FLIP_TRIGGER_KEY = 'fake-note:flip-trigger';
+export function getFlipTrigger(): number {
+  const v = load<number>(FLIP_TRIGGER_KEY, 0);
+  return (FLIP_TRIGGERS as readonly number[]).includes(v) ? v : 0;
+}
+export function setFlipTrigger(v: number) {
+  try {
+    localStorage.setItem(FLIP_TRIGGER_KEY, JSON.stringify(v));
+  } catch {
+    /* private mode: not saved */
+  }
+}
+
+/**
  * Watches for the phone being turned from face down to face up over its left or right long
  * edge (Flip + Slide mode). Only a whole flip counts: face down (|gravity z| over 7 m/s², iOS
  * +9.8) for a moment, then on its side (gravity along x over 7 m/s²), then face up, within 3 s.
@@ -291,9 +309,15 @@ const FLIP_MAX = 3;
  * down are not flips. The side is the edge that leaves the table first: the left edge rising
  * swings gravity toward device −x (the phone lying face down with its top away, device x points
  * to your left); Swap Flip Sides reads it the other way round. Returns a function that stops it.
+ *
+ * With Flip Trigger set to an angle, it counts sooner: once the phone has been lifted over its
+ * left or right edge past that angle (still from face down, and leaning over a side rather than
+ * the top or bottom), whether or not it goes on to face up. It must lie face down again before
+ * the next one counts.
  */
 export function watchFlip(onFlip: (side: 'left' | 'right') => void): () => void {
-  let state: 'idle' | 'down' | 'turning' = 'idle';
+  const trigger = getFlipTrigger();
+  let state: 'idle' | 'down' | 'turning' | 'fired' = 'idle';
   let downSince: number | null = null;
   let turnStart = 0;
   let peakX = 0;
@@ -314,6 +338,14 @@ export function watchFlip(onFlip: (side: 'left' | 'right') => void): () => void 
     g.y = 0.5 * g.y + 0.5 * r.y;
     g.z = 0.5 * g.z + 0.5 * r.z;
     const t = e.timeStamp / 1000;
+    const side = (gx: number): 'left' | 'right' => ((gx < 0) !== getFlipSwap() ? 'left' : 'right');
+    if (state === 'fired') {
+      // counted already: wait until it lies face down again
+      if (g.z > FLIP_FLAT) {
+        state = 'idle';
+        downSince = null;
+      } else return;
+    }
     if (state !== 'turning') {
       if (g.z > FLIP_FLAT) {
         downSince ??= t;
@@ -331,6 +363,16 @@ export function watchFlip(onFlip: (side: 'left' | 'right') => void): () => void 
     }
     if (Math.abs(g.x) > Math.abs(peakX)) peakX = g.x;
     if (Math.abs(g.y) > Math.abs(peakY)) peakY = g.y;
+    if (trigger) {
+      // lifted past the angle over a side (x), not over the top or bottom (y)
+      const mag = Math.hypot(g.x, g.y, g.z) || 9.8;
+      const angle = (Math.acos(Math.max(-1, Math.min(1, g.z / mag))) * 180) / Math.PI;
+      if (angle >= trigger && Math.abs(g.x) > Math.abs(g.y)) {
+        state = 'fired';
+        onFlip(side(g.x));
+        return;
+      }
+    }
     if (g.z > FLIP_FLAT) {
       // put back face down: not a flip
       state = 'down';
@@ -344,10 +386,7 @@ export function watchFlip(onFlip: (side: 'left' | 'right') => void): () => void 
     if (g.z < -FLIP_FLAT) {
       state = 'idle';
       downSince = null;
-      if (Math.abs(peakX) > FLIP_FLAT && Math.abs(peakX) >= Math.abs(peakY)) {
-        const left = peakX < 0;
-        onFlip(left !== getFlipSwap() ? 'left' : 'right');
-      }
+      if (Math.abs(peakX) > FLIP_FLAT && Math.abs(peakX) >= Math.abs(peakY)) onFlip(side(peakX));
     }
   };
   window.addEventListener('devicemotion', onMotion);
