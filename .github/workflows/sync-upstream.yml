@@ -1,0 +1,29 @@
+name: Sync Upstream Repo
+
+on:
+  # 每天台灣時間早上 8 點自動檢查更新（UTC 00:00）
+  schedule:
+    - cron: '0 0 * * *'
+  # 允許隨時在 GitHub 網頁手動按按鈕立刻同步
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout current repo
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Sync from upstream
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@https://github.com"
+          git remote add upstream https://blast891012:${{ secrets.UPSTREAM_TOKEN }}@https://github.com
+          git fetch upstream
+          git merge upstream/main --no-edit
+          git push origin main
