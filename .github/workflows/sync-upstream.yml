@@ -1,10 +1,8 @@
 name: Sync Upstream Repo
 
 on:
-  # 每天台灣時間早上 8 點自動檢查更新（UTC 00:00）
   schedule:
     - cron: '0 0 * * *'
-  # 允許隨時在 GitHub 網頁手動按按鈕立刻同步
   workflow_dispatch:
 
 permissions:
